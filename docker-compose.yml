@@ -1,0 +1,155 @@
+# ParikshaHub - payments slice. NOT YET EXECUTED: Docker was not installed when this file was written.
+# First run:   cp .env.example .env   (edit secrets)   then   docker compose up -d --build
+# Memory-friendly: `docker compose up -d postgres redis rabbitmq minio` starts only infrastructure (profile-free core).
+name: parikshahub
+
+x-node-env: &node-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgresql://parikshahub:${POSTGRES_PASSWORD}@postgres:5432/parikshahub?connection_limit=10&pool_timeout=10
+  REDIS_URL: redis://redis:6379
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-parikshahub}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_PUBLIC_ENDPOINT: http://localhost:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-parikshahub}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+  JWT_SECRET: ${JWT_SECRET}
+  QR_SECRET: ${QR_SECRET}
+  ENABLE_DEV_ENDPOINTS: ${ENABLE_DEV_ENDPOINTS:-false}
+  PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
+  CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+  ADMIT_LEASE_SECONDS: ${ADMIT_LEASE_SECONDS:-60}
+  ADMIT_BATCH_SIZE: ${ADMIT_BATCH_SIZE:-20}
+  ADMIT_CONCURRENCY: ${ADMIT_CONCURRENCY:-4}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: parikshahub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: parikshahub
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U parikshahub"], interval: 5s, timeout: 3s, retries: 20 }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
+    volumes: [redisdata:/data]
+    ports: ["6379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 20 }
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-parikshahub}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes: [rabbitdata:/var/lib/rabbitmq]
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 10s, timeout: 10s, retries: 20 }
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-parikshahub}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes: [miniodata:/data]
+    ports: ["9000:9000", "9001:9001"]
+    healthcheck: { test: ["CMD", "mc", "ready", "local"], interval: 10s, timeout: 5s, retries: 10 }
+
+  # One-shot: applies migrations, then seeds demo data. Other services wait for it to finish successfully.
+  migrate:
+    build: { context: ., target: app }
+    environment: *node-env
+    command: ["sh", "-c", "npx prisma migrate deploy && node -r tsx/cjs scripts/seed.ts"]
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  application-service:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment:
+      <<: *node-env
+      PORT: "4001"
+      PAYMENT_GATEWAY_URL: http://payment-gateway:5001
+      PAYMENT_CALLBACK_URL: http://application-service:4001/webhooks/payment
+    command: ["node", "apps/application-service/dist/index.js"]
+    ports: ["4001:4001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4001/ready"], interval: 10s, timeout: 5s, retries: 10, start_period: 20s }
+
+  examination-service:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment: { <<: *node-env, PORT: "4002" }
+    command: ["node", "apps/examination-service/dist/index.js"]
+    ports: ["4002:4002"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4002/ready"], interval: 10s, timeout: 5s, retries: 10, start_period: 20s }
+
+  allocation-worker:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment: *node-env
+    command: ["node", "workers/allocation-worker/dist/index.js"]
+    depends_on: { examination-service: { condition: service_healthy } }
+
+  admit-card-worker:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment: *node-env
+    command: ["node", "workers/admit-card-worker/dist/index.js"]
+    depends_on: { examination-service: { condition: service_healthy } }
+
+  evaluation-service:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment: { <<: *node-env, PORT: "4003" }
+    command: ["node", "apps/evaluation-service/dist/index.js"]
+    ports: ["4003:4003"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4003/ready"], interval: 10s, timeout: 5s, retries: 10, start_period: 20s }
+
+  scoring-worker:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment: *node-env
+    command: ["node", "workers/scoring-worker/dist/index.js"]
+    depends_on: { evaluation-service: { condition: service_healthy } }
+
+  payment-gateway:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment:
+      PORT: "5001"
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
+      GATEWAY_CONTROL_KEY: ${GATEWAY_CONTROL_KEY:-dev-control-key}
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    command: ["node", "simulators/payment-gateway/dist/index.js"]
+    ports: ["5001:5001"]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:5001/health"], interval: 10s, timeout: 5s, retries: 10 }
+
+  frontend:
+    build: { context: ., target: web }
+    restart: unless-stopped
+    ports: ["8080:80"]
+    depends_on: [application-service]
+
+volumes: { pgdata: {}, redisdata: {}, rabbitdata: {}, miniodata: {} }
