@@ -1,9 +1,8 @@
 # ParikshaHub — solution document
 
-> **Honesty note.** At the time of writing, the code compiles and the pure business logic has automated tests (domain, event
-> contracts, auth/RBAC, API guards, gateway simulator). **The distributed system has not yet been executed against real
-> PostgreSQL / RabbitMQ / Redis / MinIO** (no container runtime was available on the author's machine). The scenario table in §7
-> therefore separates *implemented*, *run* and *passing*. Nothing is marked passing unless the scenario runner executed it.
+> **Honesty note.** Scenarios 1, 2, 4, 7 and 10 were executed by the scenario runner against the real stack (PostgreSQL, Redis,
+> RabbitMQ, MinIO, 3 services, 3 workers, simulators) in Docker on the author's laptop and passed (§7). The first real run exposed
+> eight bugs that unit tests could not see (§9). Everything marked "not run" in §7 has NOT been executed. No load test was run.
 
 ## 1. What I built first, and why
 
@@ -104,16 +103,16 @@ Legend: **Implemented** = code + runner scenario written · **Run** = executed a
 
 | # | Scenario | Implemented | Run | Passing | Notes |
 |---|---|---|---|---|---|
-| 1 | Payment timeout + duplicate callbacks | yes | **no** | **no** | needs Docker |
-| 2 | Allocation capacity/accessibility/determinism | yes | **no** | **no** | algorithm *is* unit/property-tested (28 domain tests) |
+| 1 | Payment timeout + duplicate callbacks | yes | yes (seeds 42-54, 7) | **PASS** | incl. late/duplicate/conflicting callbacks; found 3 real races |
+| 2 | Allocation capacity/accessibility/determinism | yes | yes (7,920 candidates / 7,200 seats; seeds 42, 7) | **PASS** | first run ~100 s on this laptop (see §8); NOT run at 9 lakh |
 | 3 | Centre cancellation | logic + worker + pure tests | no | no | no runner scenario yet |
-| 4 | Admit-card worker killed | yes | **no** | **no** | needs Docker (`docker compose kill`) |
+| 4 | Admit-card worker killed | yes | yes (3,000 cards, container killed mid-run) | **PASS** | all cards READY, one current card per seat |
 | 5 | Photo update → priority regeneration | logic written | no | no | no runner scenario |
 | 6 | Many downloads during generation | status endpoint + queue position | no | no | no load scenario |
-| 7 | Interrupted/duplicate scan upload | yes | **no** | **no** | needs Docker |
+| 7 | Interrupted/duplicate scan upload | yes | yes (200 sheets, 3 corrupt, 40% request failures) | **PASS** | evaluation received exactly 197 sheets |
 | 8 | 3,000 unreadable sheets | quarantine + review queue | no | no | see §3 gap |
 | 9 | 12,000 objections / refunds | objection+refund logic | no | no | no runner scenario |
-| 10 | Revised key → re-score → renormalise | yes | **no** | **no** | needs Docker |
+| 10 | Revised key → re-score → renormalise | yes | yes (180 sheets, 3 shifts) | **PASS** | exact-minute gate, explained revision 2, revision 1 immutable |
 | 11 | Scoring worker crash | idempotent scoring written | no | no | covered by design; no runner scenario |
 | 12 | Exact-minute publication | gate + injectable clock; checked inside scenario 10 | no | no | |
 | 13–16 | Notifications, correction notify, offline attendance, corrupt sheet | partial (attendance rule, quarantine) | no | no | no notification service |
@@ -141,3 +140,19 @@ the event loop → scrypt); (d) the README and this document state what has *not
 the files worth reading first: `packages/domain/src/{allocation,payment-state,scoring,normalisation}.ts`,
 `apps/application-service/src/domain/payments.ts`, `apps/examination-service/src/domain/{allocation,admitcards,scans}.ts`,
 `apps/evaluation-service/src/domain/{scoring,results}.ts`, `packages/database/src/outbox.ts`, `packages/platform/src/messaging.ts`.
+
+## 9. What the first real run found (bugs that unit tests could not)
+
+| # | Bug | Found by | Fix |
+|---|---|---|---|
+| 1 | Prisma `String` ids are PostgreSQL `text`; raw SQL compared them with `::uuid` (`operator does not exist: text = uuid`) - broke the outbox relay and several queries | service logs | removed uuid casts everywhere |
+| 2 | RabbitMQ health check probed a missing queue; the broker closed the channel (404) and the unhandled channel error crashed every service | `docker compose ps` | open/close a channel instead; error listeners |
+| 3 | Idempotent replay: concurrent requests with the same `Idempotency-Key` got 409 instead of the same payment | scenario 1 | replay on unique-violation and in the "payment in progress" branch |
+| 4 | **State regression**: a callback that arrived while the client was still waiting was overwritten by the timeout handler (SUCCEEDED -> PENDING), then success was applied twice | scenario 1 | timeout handler is a compare-and-set (only INITIATED -> PENDING) under a row lock |
+| 5 | Result gate and status used the latest active result across ALL exams | scenario 10 | gate is looked up per candidate/exam |
+| 6 | Synthetic application numbers collided across runs; `skipDuplicates` silently dropped candidates | scenario 2 | numbers are unique per exam |
+| 7 | Workers rejected `PORT=0`; admit-card summary was global; login/payment rate limits per IP blocked repeated runs | startup / scenarios | per-user limits, configurable limits, per-exam summary |
+| 8 | Docker: stale `tsbuildinfo` copied into the image; MinIO's official image is no longer published | docker build | `.dockerignore`; bitnamilegacy MinIO (real MinIO server) |
+
+Honest caveat: scenarios were developed and debugged on the same machine; passing means the invariants held for the seeds and sizes
+above, not that the system is proven for 9 lakh applicants.

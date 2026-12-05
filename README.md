@@ -13,11 +13,11 @@ Built for the Algohire take-home assessment (minimum level: scenarios 1, 2, 4, 7
 |---|---|
 | Business rules as pure functions (payment state machine, allocation, scoring, normalisation, merit) | **Unit + property tested** |
 | Event contracts, auth/RBAC, signatures, upload validation, API guards, gateway simulator | **Tested** |
-| 3 services + 3 workers + 2 simulators + outbox/inbox + RabbitMQ wrapper + migrations + compose | **Compile; never executed** (no Docker on the author's machine so far) |
-| Scenario runner (scenarios 1, 2, 4, 7, 10) | **Written; not yet run against a live stack** |
+| 3 services + 3 workers + 2 simulators + outbox/inbox + RabbitMQ + migrations + compose | **Run for real in Docker**; all containers healthy |
+| Scenario runner: scenarios 1, 2, 4, 7, 10 | **All five PASSED** on the live stack (see `docs/solution.md` §7, §9 for sizes, seeds and the bugs found) |
 | Notifications, department delivery, k6 load test, public deployment, OpenAPI | **Not built** |
 
-Nothing is claimed as passing unless `npm run scenario` printed PASS. See the scenario table in `docs/solution.md`.
+Passing means `npm run scenario` printed PASS for that seed and size on the author's laptop. Not run: scenarios 3, 5, 6, 8, 9, 11-18, any load test, 9-lakh scale.
 
 ## Prerequisites
 Docker (Compose v2) to run the platform. Node 22 + npm 10 only for the checks below and the scenario runner.
@@ -60,7 +60,7 @@ For a clear "kill halfway" use `ADMIT_CONCURRENCY=1 ADMIT_LEASE_SECONDS=10` in `
 ```bash
 docker compose up -d --scale admit-card-worker=4 --no-recreate
 docker compose up -d --scale scoring-worker=3 --no-recreate
-docker compose kill allocation-worker && docker compose up -d allocation-worker
+docker compose kill allocation-worker && docker compose start allocation-worker
 docker compose stop redis            # /ready of the services reports it; cached reads fall back to PostgreSQL
 ```
 
