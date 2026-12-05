@@ -1,0 +1,21 @@
+{
+  "name": "@parikshahub/application-service",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/lib.js",
+  "types": "dist/lib.d.ts",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "build": "tsc -b",
+    "start": "node --env-file-if-exists=../../.env dist/index.js"
+  },
+  "dependencies": {
+    "@parikshahub/database": "0.1.0",
+    "@parikshahub/domain": "0.1.0",
+    "@parikshahub/event-contracts": "0.1.0",
+    "@parikshahub/platform": "0.1.0",
+    "@parikshahub/shared": "0.1.0",
+    "express": "4.22.3",
+    "zod": "3.25.76"
+  }
+}

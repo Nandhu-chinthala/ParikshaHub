@@ -1,0 +1,21 @@
+:root { font-family: system-ui, sans-serif; color: #1a1a1a; background: #f6f7f9; }
+body { margin: 0; }
+header { background: #1f3a5f; color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: center; }
+header a, header button { color: #fff; background: none; border: 0; cursor: pointer; font: inherit; text-decoration: underline; }
+main { max-width: 860px; margin: 24px auto; padding: 0 16px; }
+.card { background: #fff; border: 1px solid #dde1e7; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+label { display: block; margin: 10px 0 4px; font-weight: 600; }
+input, select { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #b9c0cb; border-radius: 4px; }
+input[type=checkbox] { width: auto; margin-right: 6px; }
+button.primary { background: #1f3a5f; color: #fff; border: 0; padding: 10px 16px; border-radius: 4px; cursor: pointer; margin-top: 12px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e8ec; }
+.err { color: #b00020; background: #fdecea; padding: 8px; border-radius: 4px; margin: 8px 0; }
+.ok { color: #14532d; background: #e7f6ec; padding: 8px; border-radius: 4px; margin: 8px 0; }
+.warn { color: #7a4b00; background: #fff4e0; padding: 8px; border-radius: 4px; margin: 8px 0; }
+.badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #e5e8ec; }
+.badge.SUCCEEDED, .badge.WAIVED, .badge.PAID, .badge.COMPLETED { background: #c9ecd5; }
+.badge.PENDING, .badge.INITIATED, .badge.PAYMENT_PENDING { background: #ffe7b3; }
+.badge.FAILED { background: #f6c6c6; }
+small { color: #555; }

@@ -1,0 +1,19 @@
+{
+  "name": "@parikshahub/payment-gateway-sim",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/server.js",
+  "types": "dist/server.d.ts",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "build": "tsc -b",
+    "start": "node --env-file-if-exists=../../.env dist/index.js"
+  },
+  "dependencies": {
+    "@parikshahub/platform": "0.1.0",
+    "@parikshahub/shared": "0.1.0",
+    "cors": "2.8.6",
+    "express": "4.22.3",
+    "zod": "3.25.76"
+  }
+}

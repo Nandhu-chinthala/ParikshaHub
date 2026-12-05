@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  "include": ["src"],
+  "references": [{ "path": "../../packages/shared" }, { "path": "../../packages/domain" }, { "path": "../../packages/event-contracts" }, { "path": "../../packages/database" }, { "path": "../../packages/platform" }]
+}
