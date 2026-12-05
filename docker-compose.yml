@@ -45,38 +45,44 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     restart: unless-stopped
+    hostname: rabbitmq   # a stable hostname is required: the Erlang node name (rabbit@rabbitmq) is stored in the data volume
     environment:
+      RABBITMQ_NODENAME: rabbit@rabbitmq
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-parikshahub}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     volumes: [rabbitdata:/var/lib/rabbitmq]
     ports: ["5672:5672", "15672:15672"]
     healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 10s, timeout: 10s, retries: 20 }
 
+  # S3-compatible object storage. The official minio/minio images are no longer published, so this uses the (still real MinIO)
+  # bitnamilegacy build. Any S3-compatible store works: the code only uses the S3 API with path-style access.
   minio:
-    image: minio/minio:latest
+    image: bitnamilegacy/minio:2025.4.22
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-parikshahub}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    volumes: [miniodata:/data]
+    volumes: [miniodata:/bitnami/minio/data]
     ports: ["9000:9000", "9001:9001"]
-    healthcheck: { test: ["CMD", "mc", "ready", "local"], interval: 10s, timeout: 5s, retries: 10 }
+    healthcheck: { test: ["CMD-SHELL", "curl -fs http://localhost:9000/minio/health/live || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
 
   # One-shot: applies migrations, then seeds demo data. Other services wait for it to finish successfully.
   migrate:
     build: { context: ., target: app }
+    image: parikshahub-app:local
     environment: *node-env
     command: ["sh", "-c", "npx prisma migrate deploy && node -r tsx/cjs scripts/seed.ts"]
     depends_on: { postgres: { condition: service_healthy } }
     restart: "no"
 
   application-service:
-    build: { context: ., target: app }
+    image: parikshahub-app:local
     restart: unless-stopped
     environment:
       <<: *node-env
       PORT: "4001"
+      LOGIN_RATE_LIMIT_PER_MIN: "${LOGIN_RATE_LIMIT_PER_MIN:-600}"
+      REGISTER_RATE_LIMIT_PER_HOUR: "${REGISTER_RATE_LIMIT_PER_HOUR:-5000}"
       PAYMENT_GATEWAY_URL: http://payment-gateway:5001
       PAYMENT_CALLBACK_URL: http://application-service:4001/webhooks/payment
     command: ["node", "apps/application-service/dist/index.js"]
@@ -89,7 +95,7 @@ services:
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4001/ready"], interval: 10s, timeout: 5s, retries: 10, start_period: 20s }
 
   examination-service:
-    build: { context: ., target: app }
+    image: parikshahub-app:local
     restart: unless-stopped
     environment: { <<: *node-env, PORT: "4002" }
     command: ["node", "apps/examination-service/dist/index.js"]
@@ -102,21 +108,21 @@ services:
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4002/ready"], interval: 10s, timeout: 5s, retries: 10, start_period: 20s }
 
   allocation-worker:
-    build: { context: ., target: app }
+    image: parikshahub-app:local
     restart: unless-stopped
     environment: *node-env
     command: ["node", "workers/allocation-worker/dist/index.js"]
     depends_on: { examination-service: { condition: service_healthy } }
 
   admit-card-worker:
-    build: { context: ., target: app }
+    image: parikshahub-app:local
     restart: unless-stopped
     environment: *node-env
     command: ["node", "workers/admit-card-worker/dist/index.js"]
     depends_on: { examination-service: { condition: service_healthy } }
 
   evaluation-service:
-    build: { context: ., target: app }
+    image: parikshahub-app:local
     restart: unless-stopped
     environment: { <<: *node-env, PORT: "4003" }
     command: ["node", "apps/evaluation-service/dist/index.js"]
@@ -128,14 +134,14 @@ services:
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:4003/ready"], interval: 10s, timeout: 5s, retries: 10, start_period: 20s }
 
   scoring-worker:
-    build: { context: ., target: app }
+    image: parikshahub-app:local
     restart: unless-stopped
     environment: *node-env
     command: ["node", "workers/scoring-worker/dist/index.js"]
     depends_on: { evaluation-service: { condition: service_healthy } }
 
   payment-gateway:
-    build: { context: ., target: app }
+    image: parikshahub-app:local
     restart: unless-stopped
     environment:
       PORT: "5001"

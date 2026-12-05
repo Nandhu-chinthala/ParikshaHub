@@ -3,3 +3,5 @@ dist/
 *.tsbuildinfo
 .env
 coverage/
+.claude/
+tests/scenarios/last-run.json
