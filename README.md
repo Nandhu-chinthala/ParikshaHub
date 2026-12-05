@@ -5,7 +5,7 @@ cards, answer-sheet scanning, scoring with versioned answer keys, and numbered r
 Built for the Algohire take-home assessment (minimum level: scenarios 1, 2, 4, 7, 10).
 
 * Live URL: _not deployed yet_  ·  Video: _not recorded yet_
-* **Read first:** [docs/solution.md](docs/solution.md) (requirements, decisions, scenario table, limitations) · [docs/events.md](docs/events.md) · [docs/plan.md](docs/plan.md)
+* **Read first:** [docs/solution.md](docs/solution.md) (requirements, decisions, scenario table, limitations) · [docs/events.md](docs/events.md) · [docs/operations.md](docs/operations.md) · [docs/openapi.yaml](docs/openapi.yaml) · [docs/plan.md](docs/plan.md)
 
 ## Honest status
 
