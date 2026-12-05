@@ -1,0 +1,44 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/shared"
+    },
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/event-contracts"
+    },
+    {
+      "path": "packages/database"
+    },
+    {
+      "path": "packages/platform"
+    },
+    {
+      "path": "apps/application-service"
+    },
+    {
+      "path": "simulators/payment-gateway"
+    },
+    {
+      "path": "apps/examination-service"
+    },
+    {
+      "path": "workers/allocation-worker"
+    },
+    {
+      "path": "workers/admit-card-worker"
+    },
+    {
+      "path": "apps/evaluation-service"
+    },
+    {
+      "path": "simulators/scanning-hub"
+    },
+    {
+      "path": "workers/scoring-worker"
+    }
+  ]
+}

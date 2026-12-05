@@ -1,0 +1,32 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@parikshahub/*": [
+        "packages/*/src/index.ts"
+      ],
+      "@parikshahub/scanning-hub-sim": [
+        "simulators/scanning-hub/src/hub.ts"
+      ]
+    }
+  },
+  "include": [
+    "simulators/*/src",
+    "simulators/*/test",
+    "packages/*/src",
+    "packages/*/test",
+    "apps/*/src",
+    "apps/*/test",
+    "vitest.config.ts",
+    "tests/integration",
+    "workers/*/src",
+    "tests/scenarios/src"
+  ],
+  "exclude": [
+    "apps/frontend"
+  ]
+}
