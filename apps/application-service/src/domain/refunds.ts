@@ -21,7 +21,7 @@ export async function handleObjectionUpheld(deps: Deps, event: EventEnvelope): P
     }
     const n = await tx.$executeRaw`
       INSERT INTO app."Refund" (id, "paymentId", "objectionId", reason, "amountPaise", status, "idempotencyKey", "createdAt")
-      VALUES (${randomUUID()}::uuid, ${p.paymentId}::uuid, ${p.objectionId}, 'OBJECTION_UPHELD', ${OBJECTION_REFUND_PAISE}, 'REQUESTED', ${'refund:' + p.paymentId}, now())
+      VALUES (${randomUUID()}, ${p.paymentId}, ${p.objectionId}, 'OBJECTION_UPHELD', ${OBJECTION_REFUND_PAISE}, 'REQUESTED', ${'refund:' + p.paymentId}, now())
       ON CONFLICT DO NOTHING`;
     if (n > 0) await writeAudit(tx, 'app', { action: 'refund.requested', entityType: 'Payment', entityId: p.paymentId, metadata: { objectionId: p.objectionId } });
   });

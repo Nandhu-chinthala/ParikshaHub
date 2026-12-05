@@ -55,6 +55,10 @@ export async function initiatePayment(
     const existing = await db.payment.findMany({ where: { applicationId: app.id, kind: 'EXAM_FEE' } });
     const verdict = canStartNewPayment(existing.map((p) => p.status as PaymentState));
     if (!verdict.allowed) {
+      // Same Idempotency-Key as a payment that was created a moment ago by a concurrent identical request => this is a REPLAY,
+      // not a second attempt: answer with that payment (idempotency), do not report a conflict.
+      const replay = existing.find((p) => p.idempotencyKey === input.idempotencyKey);
+      if (replay) return { httpStatus: replay.status === 'PENDING' ? 202 : 200, payment: view(replay) };
       const live = existing.find((p) => LIVE.includes(p.status as PaymentState));
       throw AppError.conflict(verdict.reason ?? 'PAYMENT_NOT_ALLOWED', live ? { paymentId: live.id, status: live.status } : undefined);
     }
@@ -74,7 +78,13 @@ export async function initiatePayment(
       return p;
     });
   } catch (e) {
-    if (isUniqueViolation(e)) throw AppError.conflict('A payment for this item is already in progress or completed'); // DB guard fired
+    if (isUniqueViolation(e)) {
+      // We lost a race. If the winner used the SAME Idempotency-Key this is a plain replay: return that payment (idempotency),
+      // not an error. Otherwise another live attempt exists: the DB guard (partial unique index) refused a second charge.
+      const winner = await db.payment.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      if (winner && winner.applicationId === app.id && winner.kind === input.kind) return { httpStatus: winner.status === 'PENDING' ? 202 : 200, payment: view(winner) };
+      throw AppError.conflict('A payment for this item is already in progress or completed');
+    }
     throw e;
   }
 
@@ -90,10 +100,15 @@ export async function initiatePayment(
       throw AppError.validation('Payment gateway rejected the order');
     }
     const updated = await db.$transaction(async (tx) => {
+      // The gateway's callback can overtake this timeout handler (found by scenario 1: success arrived 2 s before we gave up
+      // waiting). So move INITIATED -> PENDING ONLY if the payment is still INITIATED (compare-and-set under a row lock);
+      // never regress a payment that has already been settled by a callback.
+      await tx.$queryRaw`SELECT id FROM app."Payment" WHERE id = ${payment.id} FOR UPDATE`;
       await tx.paymentTransaction.create({ data: { paymentId: payment.id, gatewayEventId: `timeout:${payment.id}:${randomUUID()}`, source: 'TIMEOUT', outcome: 'UNKNOWN', decision: 'APPLIED', rawPayload: { error: (err as Error).message } } });
-      return tx.payment.update({ where: { id: payment.id }, data: { status: 'PENDING', version: { increment: 1 } } });
+      await tx.payment.updateMany({ where: { id: payment.id, status: 'INITIATED' }, data: { status: 'PENDING', version: { increment: 1 } } });
+      return tx.payment.findUniqueOrThrow({ where: { id: payment.id } });
     });
-    return { httpStatus: 202, payment: view(updated) };
+    return { httpStatus: updated.status === 'PENDING' ? 202 : 200, payment: view(updated) };
   }
 }
 
@@ -137,7 +152,7 @@ export async function applyGatewayEvent(deps: Deps, ev: GatewayEventInput): Prom
 
     const inserted = await tx.$executeRaw`
       INSERT INTO app."PaymentTransaction" (id, "paymentId", "gatewayEventId", source, outcome, decision, "rawPayload", "receivedAt")
-      VALUES (${randomUUID()}::uuid, ${payment.id}::uuid, ${ev.gatewayEventId}, ${ev.source}, ${ev.outcome},
+      VALUES (${randomUUID()}, ${payment.id}, ${ev.gatewayEventId}, ${ev.source}, ${ev.outcome},
               ${decision.kind === 'APPLY' ? 'APPLIED' : decision.kind}, ${JSON.stringify(ev.raw ?? {})}::jsonb, now())
       ON CONFLICT ("gatewayEventId") DO NOTHING`;
     if (inserted === 0) return { result: 'duplicate' as const, paymentId: payment.id, status: current }; // exact same event seen before
@@ -204,15 +219,15 @@ export async function reconcilePayment(deps: Deps, paymentId: string): Promise<s
 
 async function correctLateSuccess(deps: Deps, paymentId: string, txnId: string | null): Promise<string> {
   return deps.db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM app."Payment" WHERE id = ${paymentId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM app."Payment" WHERE id = ${paymentId} FOR UPDATE`;
     const p = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
     if (p.status !== 'FAILED') return 'skipped';
     const other = await tx.payment.findFirst({ where: { applicationId: p.applicationId, kind: p.kind, id: { not: p.id }, status: { in: ['SUCCEEDED', 'WAIVED', 'INITIATED', 'PENDING'] } } });
     if (p.kind === 'EXAM_FEE' && other) {
       // Charged for a payment we had written off while another live attempt exists => DUPLICATE CHARGE. Refund this one in full.
-      await tx.$executeRaw`UPDATE app."Payment" SET "gatewayTxnId" = ${txnId}, "needsReconciliation" = false WHERE id = ${paymentId}::uuid`;
+      await tx.$executeRaw`UPDATE app."Payment" SET "gatewayTxnId" = ${txnId}, "needsReconciliation" = false WHERE id = ${paymentId}`;
       await tx.$executeRaw`INSERT INTO app."Refund" (id, "paymentId", "objectionId", reason, "amountPaise", status, "idempotencyKey", "createdAt")
-        VALUES (${randomUUID()}::uuid, ${p.id}::uuid, NULL, 'DUPLICATE_CHARGE', ${p.amountPaise}, 'REQUESTED', ${'refund:' + p.id}, now()) ON CONFLICT ("paymentId") DO NOTHING`;
+        VALUES (${randomUUID()}, ${p.id}, NULL, 'DUPLICATE_CHARGE', ${p.amountPaise}, 'REQUESTED', ${'refund:' + p.id}, now()) ON CONFLICT ("paymentId") DO NOTHING`;
       await writeAudit(tx, 'app', { action: 'payment.duplicate_charge_refund_created', entityType: 'Payment', entityId: p.id });
       return 'duplicate-charge-refund';
     }

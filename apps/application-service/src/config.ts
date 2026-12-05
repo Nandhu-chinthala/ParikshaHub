@@ -26,6 +26,9 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) =>
     PAYMENT_GATEWAY_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
     /** How long an unresolved PENDING payment waits before reconciliation asks the gateway. */
     RECONCILE_AFTER_SECONDS: z.coerce.number().int().positive().default(60),
+    /** Brute-force protection. Strict by default; raised in docker-compose so scenario runs can log in repeatedly. */
+    LOGIN_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(10),
+    REGISTER_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(20),
     CONSUMER_CONCURRENCY: z.coerce.number().int().positive().default(10),
   });
 export type AppConfig = ReturnType<typeof loadConfig>;

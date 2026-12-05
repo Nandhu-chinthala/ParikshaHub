@@ -7,7 +7,7 @@ import type { PaymentGateway } from './gateway';
 
 /** Everything a request handler needs, injected once. Tests pass fakes; production passes real clients. */
 export interface Deps {
-  config: Pick<AppConfig, 'JWT_SECRET' | 'CORS_ORIGINS' | 'PAYMENT_WEBHOOK_SECRET' | 'PAYMENT_CALLBACK_URL' | 'RECONCILE_AFTER_SECONDS'>;
+  config: Pick<AppConfig, 'JWT_SECRET' | 'CORS_ORIGINS' | 'PAYMENT_WEBHOOK_SECRET' | 'PAYMENT_CALLBACK_URL' | 'RECONCILE_AFTER_SECONDS'> & { LOGIN_RATE_LIMIT_PER_MIN?: number; REGISTER_RATE_LIMIT_PER_HOUR?: number };
   logger: Logger;
   db: Db;
   redis: Redis | null;

@@ -18,16 +18,18 @@ export function registerRoutes(deps: Deps) {
   return (r: Router): void => {
     const auth = authenticate(deps.config.JWT_SECRET);
     const limiter = (name: string, max: number, windowMs: number, closed = false) =>
-      deps.redis ? [rateLimit(deps.redis, deps.logger, { name, max, windowMs, onRedisFailure: closed ? 'closed' : 'open' })] : [];
+      // Authenticated routes are limited PER USER (fair, and one noisy user cannot lock out others behind the same NAT);
+      // anonymous routes (login/register) per client IP.
+      deps.redis ? [rateLimit(deps.redis, deps.logger, { name, max, windowMs, onRedisFailure: closed ? 'closed' : 'open', key: (req) => req.user?.userId ?? req.ip ?? 'unknown' })] : [];
 
     // ---------- public / auth ----------
-    r.post('/auth/register', ...limiter('register', 20, 3_600_000, true), asyncHandler(async (req, res) => {
+    r.post('/auth/register', ...limiter('register', deps.config.REGISTER_RATE_LIMIT_PER_HOUR ?? 20, 3_600_000, true), asyncHandler(async (req, res) => {
       const input = registerSchema.parse(req.body);
       const { user: u, profile } = await registerCandidate(deps, input);
       res.status(201).json({ userId: u.id, candidateId: profile.id, feeWaiverEligible: profile.feeWaiverEligible });
     }));
 
-    r.post('/auth/login', ...limiter('login', 10, 60_000, true), asyncHandler(async (req, res) => {
+    r.post('/auth/login', ...limiter('login', deps.config.LOGIN_RATE_LIMIT_PER_MIN ?? 10, 60_000, true), asyncHandler(async (req, res) => {
       const { email, password } = loginSchema.parse(req.body);
       const out = await login(deps, email, password);
       res.json({ token: out.token, role: out.user.role, candidateId: out.user.candidateId ?? null, departmentId: out.user.departmentId ?? null });
