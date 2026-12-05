@@ -34,7 +34,9 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "test:integration": "node scripts/run-integration.mjs",
-    "scenario": "tsx --env-file-if-exists=.env tests/scenarios/src/cli.ts"
+    "scenario": "tsx --env-file-if-exists=.env tests/scenarios/src/cli.ts",
+    "load:tokens": "node tests/load/make-tokens.mjs",
+    "load": "docker run --rm -i -v \"%cd%/tests/load:/load\" -e EVAL_URL -e PEAK_VUS grafana/k6 run /load/result-lookup.js"
   },
   "devDependencies": {
     "@types/express": "4.17.25",

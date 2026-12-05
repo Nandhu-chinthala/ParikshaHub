@@ -5,3 +5,5 @@ dist/
 coverage/
 .claude/
 tests/scenarios/last-run.json
+tests/load/tokens.json
+rebuild.log

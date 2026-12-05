@@ -6,6 +6,7 @@ import { session } from './api';
 import { AuthPage } from './pages/Auth';
 import { Dashboard } from './pages/Dashboard';
 import { Admin } from './pages/Admin';
+import { ExamAdmin } from './pages/ExamAdmin';
 import './styles.css';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
@@ -19,6 +20,7 @@ function Layout({ children }: { children: React.ReactNode }) {
         <strong>ParikshaHub</strong>
         {role === 'CANDIDATE' && <Link to="/">My application</Link>}
         {role && role !== 'CANDIDATE' && <Link to="/admin">Payments admin</Link>}
+        {(role === 'EXAM_ADMIN' || role === 'SYSTEM_ADMIN') && <Link to="/exam-admin">Allocation &amp; cards</Link>}
         <span style={{ flex: 1 }} />
         {role ? <button onClick={() => { session.clear(); qc.clear(); nav('/login'); }}>Log out ({role})</button> : <Link to="/login">Log in</Link>}
       </header>
@@ -45,6 +47,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route path="/register" element={<AuthPage mode="register" />} />
             <Route path="/" element={<Protected roles="candidate"><Dashboard /></Protected>} />
             <Route path="/admin" element={<Protected roles="staff"><Admin /></Protected>} />
+            <Route path="/exam-admin" element={<Protected roles="staff"><ExamAdmin /></Protected>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Layout>

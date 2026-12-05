@@ -11,7 +11,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const login = async () => {
     const { data } = await api<{ token: string; role: string }>('/auth/login', { method: 'POST', body: { email: f.email, password: f.password } });
     session.set(data.token, data.role);
-    nav(data.role === 'CANDIDATE' ? '/' : '/admin');
+    nav(data.role === 'CANDIDATE' ? '/' : data.role === 'EXAM_ADMIN' ? '/exam-admin' : '/admin');
   };
   const m = useMutation({
     mutationFn: async () => {

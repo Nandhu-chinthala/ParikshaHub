@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, gatewayControl, gatewayPay, rupees } from '../api';
+import { SeatAndCard } from './SeatAndCard';
 
 interface Payment { id: string; kind: string; status: string; amountPaise: number; needsReconciliation: boolean; initiatedAt: string }
 interface Application { id: string; applicationNumber: string; status: string; examId: string; payments: Payment[]; history: Array<{ status: string; note: string | null; createdAt: string }> }
@@ -26,6 +27,7 @@ export function Dashboard() {
   return (
     <>
       {app ? <ApplicationCard app={app} onChange={() => qc.invalidateQueries({ queryKey: ['applications'] })} /> : <ApplyForm catalog={catalog.data!} onDone={() => qc.invalidateQueries({ queryKey: ['applications'] })} />}
+      {app && ['PAID', 'ALLOCATED'].includes(app.status) && <SeatAndCard />}
       <SimulatorPanel />
     </>
   );

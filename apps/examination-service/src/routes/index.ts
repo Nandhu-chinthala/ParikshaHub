@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { enqueueEvent, writeAudit } from '@parikshahub/database';
 import { AppError, asyncHandler } from '@parikshahub/shared';
-import { authenticate, rateLimit, requireRole, type AuthUser } from '@parikshahub/platform';
+import { authenticate, makeQrToken, rateLimit, requireRole, type AuthUser } from '@parikshahub/platform';
 import type { Deps } from '../container';
 import { admitCardStatus, admitCardSummary, downloadUrl, requestRegeneration, verifyQr } from '../domain/admitcards';
 import { cancelCentre, checkExamInvariants, requestAllocation } from '../domain/allocation';
@@ -39,7 +39,10 @@ export function registerRoutes(deps: Deps) {
       res.json({ allocated: true, seatNumber: seat.seatNumber, preferenceRank: seat.preferenceRank, centre: { name: centre?.name, address: centre?.address, district: centre?.district.name }, shift: shift?.code, startsAt: shift?.startsAt, examDate: shift?.exam.examDate });
     }));
     r.get('/me/admit-card', auth, requireRole('CANDIDATE'), ...lim('card-status', 120, 60_000), asyncHandler(async (req, res) => {
-      res.json(await admitCardStatus(deps.db, await myApplicationId(req)));
+      const id = await myApplicationId(req);
+      const st = await admitCardStatus(deps.db, id);
+      // When the card is ready, also hand the candidate its QR token (ids only, no personal data) so the UI can run the public check.
+      res.json(st.status === 'READY' && st.version ? { ...st, qrToken: makeQrToken(deps.config.QR_SECRET, id, st.version) } : st);
     }));
     r.get('/me/admit-card/download', auth, requireRole('CANDIDATE'), ...lim('card-dl', 30, 60_000), asyncHandler(async (req, res) => {
       const id = await myApplicationId(req); // authorisation = the card belongs to the caller's own application
