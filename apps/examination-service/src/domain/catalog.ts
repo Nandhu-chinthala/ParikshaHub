@@ -71,7 +71,7 @@ export async function seedSyntheticCandidates(deps: Deps, input: { examId: strin
     return [d[first]!, d[second]!, d[third]!];
   };
   const base = Date.UTC(2026, 0, 1);
-  const tag = input.seed.toString(36);
+  const tag = input.seed.toString(36) + input.examId.slice(0, 4); // unique per exam, so reruns with the same seed never collide
   const rows = Array.from({ length: input.count }, (_, i) => {
     const prefs = pick();
     const acc = rnd() < input.accessibleShare;

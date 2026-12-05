@@ -35,7 +35,7 @@ export const chunkSchema = z.object({
 export async function openBatch(deps: Deps, userId: string, input: z.infer<typeof batchSchema>) {
   const inserted = await deps.db.$executeRaw`
     INSERT INTO exam."ScanBatch" (id, "batchKey", "centreId", "shiftId", status, "expectedChunks", "expectedSheets", "createdBy", "createdAt")
-    VALUES (gen_random_uuid(), ${input.batchKey}, ${input.centreId}::uuid, ${input.shiftId}::uuid, 'UPLOADING', ${input.expectedChunks}, ${input.expectedSheets}, ${userId}, now())
+    VALUES (gen_random_uuid(), ${input.batchKey}, ${input.centreId}, ${input.shiftId}, 'UPLOADING', ${input.expectedChunks}, ${input.expectedSheets}, ${userId}, now())
     ON CONFLICT ("batchKey") DO NOTHING`;
   const batch = await deps.db.scanBatch.findUniqueOrThrow({ where: { batchKey: input.batchKey }, include: { chunks: { select: { chunkIndex: true } } } });
   if (batch.centreId !== input.centreId || batch.shiftId !== input.shiftId) throw AppError.conflict('batchKey already used for a different centre/shift');
@@ -83,7 +83,7 @@ export async function storeChunk(deps: Deps, batchId: string, index: number, bod
       const status = p.ok ? 'RECEIVED' : 'QUARANTINED';
       const n = await tx.$executeRaw`
         INSERT INTO exam."AnswerSheet" (id, "batchId", "centreId", "shiftId", "rollNumber", status, "imageKey", checksum, responses, "createdAt")
-        VALUES (${p.id}, ${batchId}::uuid, ${centre}::uuid, ${batch.shiftId}::uuid, ${p.roll}, ${status}::exam."SheetStatus", ${p.key}, ${p.checksum}, ${JSON.stringify(p.responses)}::jsonb, now())
+        VALUES (${p.id}, ${batchId}, ${centre}, ${batch.shiftId}, ${p.roll}, ${status}::exam."SheetStatus", ${p.key}, ${p.checksum}, ${JSON.stringify(p.responses)}::jsonb, now())
         ON CONFLICT (id) DO NOTHING`;
       if (n === 0) continue; // same sheet already stored (earlier chunk/batch): collapsed, not duplicated
       if (p.ok) accepted++;
@@ -94,7 +94,7 @@ export async function storeChunk(deps: Deps, batchId: string, index: number, bod
       }
     }
     await tx.$executeRaw`INSERT INTO exam."ScanUploadChunk" (id, "batchId", "chunkIndex", checksum, "objectKey", "sheetCount", "receivedAt")
-      VALUES (gen_random_uuid(), ${batchId}::uuid, ${index}, ${body.checksum}, ${'inline'}, ${body.sheets.length}, now()) ON CONFLICT ("batchId", "chunkIndex") DO NOTHING`;
+      VALUES (gen_random_uuid(), ${batchId}, ${index}, ${body.checksum}, ${'inline'}, ${body.sheets.length}, now()) ON CONFLICT ("batchId", "chunkIndex") DO NOTHING`;
   });
   deps.metrics.inc('scan_sheets_accepted_total', accepted);
   deps.metrics.inc('scan_sheets_quarantined_total', quarantined);
@@ -117,9 +117,9 @@ export async function completeBatch(deps: Deps, userId: string, batchId: string)
   if (missing.length && batch.status === 'UPLOADING') throw AppError.conflict('Batch is incomplete', { missingChunks: missing });
 
   return deps.db.$transaction(async (tx) => {
-    await tx.$executeRaw`UPDATE exam."ScanBatch" SET status = 'COMPLETE', "completedAt" = COALESCE("completedAt", now()) WHERE id = ${batchId}::uuid AND status = 'UPLOADING'`;
+    await tx.$executeRaw`UPDATE exam."ScanBatch" SET status = 'COMPLETE', "completedAt" = COALESCE("completedAt", now()) WHERE id = ${batchId} AND status = 'UPLOADING'`;
     const sheets = await tx.$queryRaw<Array<{ id: string; rollNumber: string; shiftId: string; checksum: string; responses: Record<string, string | null> }>>`
-      SELECT id, "rollNumber", "shiftId", checksum, responses FROM exam."AnswerSheet" WHERE "batchId" = ${batchId}::uuid AND status = 'RECEIVED' FOR UPDATE`;
+      SELECT id, "rollNumber", "shiftId", checksum, responses FROM exam."AnswerSheet" WHERE "batchId" = ${batchId} AND status = 'RECEIVED' FOR UPDATE`;
     let accepted = 0, review = 0;
     for (const s of sheets) {
       const snap = await tx.candidateSnapshot.findUnique({ where: { applicationNumber: s.rollNumber }, select: { applicationId: true } });
@@ -149,7 +149,7 @@ export async function recordAttendance(deps: Deps, items: Array<{ applicationId:
     for (const i of items) {
       const n = await tx.$executeRaw`
         INSERT INTO exam."Attendance" (id, "applicationId", "shiftId", "centreId", status, "recordedAt", "receivedAt")
-        VALUES (gen_random_uuid(), ${i.applicationId}, ${i.shiftId}::uuid, ${i.centreId}::uuid, ${i.status}::exam."AttendanceStatus", ${new Date(i.recordedAt)}, now())
+        VALUES (gen_random_uuid(), ${i.applicationId}, ${i.shiftId}, ${i.centreId}, ${i.status}::exam."AttendanceStatus", ${new Date(i.recordedAt)}, now())
         ON CONFLICT ("applicationId", "shiftId") DO UPDATE SET status = EXCLUDED.status, "recordedAt" = EXCLUDED."recordedAt", "centreId" = EXCLUDED."centreId", "receivedAt" = now()
         WHERE exam."Attendance"."recordedAt" < EXCLUDED."recordedAt"`;
       if (n > 0) {
@@ -162,7 +162,7 @@ export async function recordAttendance(deps: Deps, items: Array<{ applicationId:
 }
 
 export async function scanSummary(db: Db, batchId: string) {
-  const sheets = await db.$queryRaw<Array<{ status: string; n: bigint }>>`SELECT status::text AS status, count(*) AS n FROM exam."AnswerSheet" WHERE "batchId" = ${batchId}::uuid GROUP BY 1`;
+  const sheets = await db.$queryRaw<Array<{ status: string; n: bigint }>>`SELECT status::text AS status, count(*) AS n FROM exam."AnswerSheet" WHERE "batchId" = ${batchId} GROUP BY 1`;
   const b = await db.scanBatch.findUnique({ where: { id: batchId }, include: { chunks: { select: { chunkIndex: true } } } });
   return b && { batchId, status: b.status, expectedChunks: b.expectedChunks, receivedChunks: b.chunks.length, expectedSheets: b.expectedSheets, sheets: Object.fromEntries(sheets.map((s) => [s.status, Number(s.n)])) };
 }

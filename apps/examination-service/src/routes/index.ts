@@ -105,7 +105,7 @@ export function registerRoutes(deps: Deps) {
       const { reason } = z.object({ reason: z.string().min(3) }).parse(req.body);
       res.status(202).json(await cancelCentre(deps, user(req).userId, req.params.id!, reason));
     }));
-    r.get('/admin/admit-cards/summary', ...admin, asyncHandler(async (_q, res) => { res.json(await admitCardSummary(deps.db)); }));
+    r.get('/admin/admit-cards/summary', ...admin, asyncHandler(async (req, res) => { res.json(await admitCardSummary(deps.db, req.query.examId ? uuid.parse(req.query.examId) : undefined)); }));
     r.post('/admin/admit-cards/:applicationId/regenerate', ...adminWrite, asyncHandler(async (req, res) => {
       const out = await deps.db.$transaction(async (tx) => {
         const o = await requestRegeneration(tx, req.params.applicationId!, 'manual reissue');

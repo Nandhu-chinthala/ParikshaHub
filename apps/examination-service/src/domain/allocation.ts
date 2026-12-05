@@ -28,7 +28,7 @@ async function loadSlots(db: Db | Tx, examId: string): Promise<AllocSlot[]> {
     SELECT cs."centreId", cs."shiftId", c."districtId", cs."accessibleSeats", cs."generalSeats"
     FROM exam."CentreShiftCapacity" cs
     JOIN exam."Centre" c ON c.id = cs."centreId" JOIN exam."Shift" sh ON sh.id = cs."shiftId"
-    WHERE sh."examId" = ${examId}::uuid AND c.status = 'ACTIVE'`;
+    WHERE sh."examId" = ${examId} AND c.status = 'ACTIVE'`;
   return rows;
 }
 
@@ -61,7 +61,7 @@ async function applyAllocation(tx: Tx, runId: string, examId: string, next: Allo
   }
   const insert = next.allocations.filter((a) => { const c = curByCand.get(a.candidateId); return !c || !sameSeat(c, a); });
 
-  for (const ids of chunk(supersede, 10_000)) await tx.$executeRaw`UPDATE exam."SeatAllocation" SET status = 'SUPERSEDED' WHERE id = ANY(${ids}::uuid[])`;
+  for (const ids of chunk(supersede, 10_000)) await tx.$executeRaw`UPDATE exam."SeatAllocation" SET status = 'SUPERSEDED' WHERE id = ANY(${ids}::text[])`;
   // Cards of candidates who lost/changed their seat become invalid IMMEDIATELY (before any new version exists).
   for (const apps of chunk(touchedApps, 10_000)) {
     await tx.$executeRaw`
@@ -81,15 +81,15 @@ async function applyAllocation(tx: Tx, runId: string, examId: string, next: Allo
   // Admit cards for new/changed seats (set-based SQL: one statement per step, regardless of volume).
   if (insert.length) {
     await tx.$executeRaw`INSERT INTO exam."AdmitCard" (id, "applicationId", "latestVersion", "createdAt")
-      SELECT gen_random_uuid(), s."applicationId", 0, now() FROM exam."SeatAllocation" s WHERE s."runId" = ${runId}::uuid AND s.status = 'ACTIVE' ON CONFLICT ("applicationId") DO NOTHING`;
+      SELECT gen_random_uuid(), s."applicationId", 0, now() FROM exam."SeatAllocation" s WHERE s."runId" = ${runId} AND s.status = 'ACTIVE' ON CONFLICT ("applicationId") DO NOTHING`;
     await tx.$executeRaw`INSERT INTO exam."AdmitCardVersion" (id, "admitCardId", version, status, priority, "allocationId", "photoVersion", "createdAt")
       SELECT gen_random_uuid(), c.id, c."latestVersion" + 1, 'PENDING'::exam."AdmitCardVersionStatus", 0, s.id::text, COALESCE(sn."photoVersion", 0), now()
       FROM exam."SeatAllocation" s JOIN exam."AdmitCard" c ON c."applicationId" = s."applicationId"
       LEFT JOIN exam."CandidateSnapshot" sn ON sn."applicationId" = s."applicationId"
-      WHERE s."runId" = ${runId}::uuid AND s.status = 'ACTIVE'`;
+      WHERE s."runId" = ${runId} AND s.status = 'ACTIVE'`;
     await tx.$executeRaw`UPDATE exam."AdmitCard" c SET "latestVersion" = v.mx
       FROM (SELECT "admitCardId", max(version) AS mx FROM exam."AdmitCardVersion" GROUP BY 1) v
-      WHERE v."admitCardId" = c.id AND c."latestVersion" <> v.mx AND c."applicationId" IN (SELECT "applicationId" FROM exam."SeatAllocation" WHERE "runId" = ${runId}::uuid)`;
+      WHERE v."admitCardId" = c.id AND c."latestVersion" <> v.mx AND c."applicationId" IN (SELECT "applicationId" FROM exam."SeatAllocation" WHERE "runId" = ${runId})`;
   }
   return { changed: insert.length, unchanged: next.allocations.length - insert.length };
 }

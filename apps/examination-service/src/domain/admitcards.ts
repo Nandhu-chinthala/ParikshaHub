@@ -93,7 +93,7 @@ async function processJob(deps: Deps, workerId: string, job: Claimed): Promise<'
       // Compare-and-set: only the worker that still owns the lease, and only if the version was not invalidated meanwhile.
       const n = await tx.$executeRaw`
         UPDATE exam."AdmitCardVersion" SET status = 'READY', "objectKey" = ${key}, "qrTokenHash" = ${qrHash}, "generatedAt" = now(), "lockedBy" = NULL, "lockedUntil" = NULL
-        WHERE id = ${job.id}::uuid AND status = 'GENERATING' AND "lockedBy" = ${workerId}`;
+        WHERE id = ${job.id} AND status = 'GENERATING' AND "lockedBy" = ${workerId}`;
       if (n === 0) return 'stale' as const;
       await enqueueEvent(tx, 'exam', 'admitcard.ready.v1', { applicationId: job.applicationId, version: job.version, objectKey: key }, { producer: PRODUCER });
       return 'ready' as const;
@@ -104,7 +104,7 @@ async function processJob(deps: Deps, workerId: string, job: Claimed): Promise<'
     await db.$executeRaw`
       UPDATE exam."AdmitCardVersion"
          SET status = CASE WHEN attempts >= ${MAX_ATTEMPTS} THEN 'FAILED'::exam."AdmitCardVersionStatus" ELSE 'PENDING'::exam."AdmitCardVersionStatus" END, "lockedBy" = NULL, "lockedUntil" = NULL
-       WHERE id = ${job.id}::uuid AND status = 'GENERATING' AND "lockedBy" = ${workerId}`;
+       WHERE id = ${job.id} AND status = 'GENERATING' AND "lockedBy" = ${workerId}`;
     return 'failed';
   }
 }
@@ -133,12 +133,12 @@ export async function requestRegeneration(tx: Tx, applicationId: string, reason:
   const card = locked[0];
   if (!card) return null; // no seat yet: the allocation run will create the card with the current photo
   const cur = await tx.$queryRaw<Array<{ allocationId: string; photoVersion: number }>>`
-    SELECT "allocationId", "photoVersion" FROM exam."AdmitCardVersion" WHERE "admitCardId" = ${card.id}::uuid AND status IN ('PENDING','GENERATING','READY') LIMIT 1`;
+    SELECT "allocationId", "photoVersion" FROM exam."AdmitCardVersion" WHERE "admitCardId" = ${card.id} AND status IN ('PENDING','GENERATING','READY') LIMIT 1`;
   const snap = await tx.candidateSnapshot.findUniqueOrThrow({ where: { applicationId } });
   if (cur[0] && cur[0].photoVersion >= snap.photoVersion && reason === 'photo changed') return null; // already current: idempotent
   const seat = await tx.seatAllocation.findFirst({ where: { applicationId, status: 'ACTIVE' } });
   if (!seat) return null;
-  await tx.$executeRaw`UPDATE exam."AdmitCardVersion" SET status = 'INVALIDATED', "invalidatedReason" = ${reason} WHERE "admitCardId" = ${card.id}::uuid AND status IN ('PENDING','GENERATING','READY')`;
+  await tx.$executeRaw`UPDATE exam."AdmitCardVersion" SET status = 'INVALIDATED', "invalidatedReason" = ${reason} WHERE "admitCardId" = ${card.id} AND status IN ('PENDING','GENERATING','READY')`;
   const version = card.latestVersion + 1;
   await tx.admitCardVersion.create({ data: { admitCardId: card.id, version, status: 'PENDING', priority: HIGH, allocationId: seat.id, photoVersion: snap.photoVersion } });
   await tx.admitCard.update({ where: { id: card.id }, data: { latestVersion: version } });
@@ -196,7 +196,13 @@ export async function downloadUrl(deps: Deps, applicationId: string): Promise<{ 
   return { url: await deps.storage.presignGet(r.objectKey, 120, `admit-card-v${r.version}.pdf`), version: r.version };
 }
 
-export async function admitCardSummary(db: Db) {
-  const rows = await db.$queryRaw<Array<{ status: string; n: bigint }>>`SELECT status::text AS status, count(*) AS n FROM exam."AdmitCardVersion" GROUP BY 1`;
+/** Cards per status, optionally for ONE exam (via the card's seat -> shift -> exam). */
+export async function admitCardSummary(db: Db, examId?: string) {
+  const rows = examId
+    ? await db.$queryRaw<Array<{ status: string; n: bigint }>>`
+        SELECT v.status::text AS status, count(*) AS n FROM exam."AdmitCardVersion" v
+        JOIN exam."SeatAllocation" s ON s.id::text = v."allocationId" JOIN exam."Shift" sh ON sh.id = s."shiftId"
+        WHERE sh."examId" = ${examId} GROUP BY 1`
+    : await db.$queryRaw<Array<{ status: string; n: bigint }>>`SELECT status::text AS status, count(*) AS n FROM exam."AdmitCardVersion" GROUP BY 1`;
   return Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
 }
