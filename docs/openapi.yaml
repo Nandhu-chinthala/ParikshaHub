@@ -1,0 +1,173 @@
+openapi: 3.0.3
+info:
+  title: ParikshaHub API
+  version: 0.1.0
+  description: |
+    Three services behind separate ports (a gateway/ingress would unify them in production):
+    application-service :4001, examination-service :4002, evaluation-service :4003.
+    Authentication: `Authorization: Bearer <JWT>` (HS256, 1 h) issued by `POST /auth/login` on the application service; the same token
+    is accepted by all services. Every response carries `x-correlation-id` (send your own to trace a request across services).
+    Errors always use the `Error` schema. Rate-limited routes answer 429 with `Retry-After`.
+servers:
+  - { url: 'http://localhost:4001', description: application-service }
+  - { url: 'http://localhost:4002', description: examination-service }
+  - { url: 'http://localhost:4003', description: evaluation-service }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+    webhookSignature: { type: apiKey, in: header, name: x-signature, description: 'HMAC-SHA256 header `t=<unix>,v1=<hex(HMAC(secret, "<t>.<rawBody>"))>`; 5 minute tolerance (replay protection).' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, RATE_LIMITED, DEPENDENCY_UNAVAILABLE, INTERNAL_ERROR] }
+            message: { type: string }
+            correlationId: { type: string }
+            details: {}
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [EXAM_FEE, OBJECTION_FEE] }
+        status: { type: string, enum: [INITIATED, PENDING, SUCCEEDED, FAILED, WAIVED], description: 'PENDING = outcome UNKNOWN (e.g. gateway timeout). It is NOT a failure.' }
+        amountPaise: { type: integer, description: 'Integer paise. 50000 = ₹500, 10000 = ₹100.' }
+        needsReconciliation: { type: boolean }
+        checkoutUrl: { type: string }
+    KeyQuestion:
+      type: object
+      required: [number, accepted]
+      properties:
+        number: { type: integer, minimum: 1, maximum: 150 }
+        accepted: { type: array, items: { type: string, enum: [A, B, C, D, E] }, description: 'Several entries = multiple correct answers.' }
+        dropped: { type: boolean, description: 'Dropped question: +1 for everyone.' }
+    AnswerKey:
+      type: object
+      required: [examId, shiftId, reason, questions]
+      properties:
+        examId: { type: string, format: uuid }
+        shiftId: { type: string, format: uuid }
+        status: { type: string, enum: [PROVISIONAL, FINAL] }
+        reason: { type: string }
+        questions: { type: array, minItems: 150, maxItems: 150, items: { $ref: '#/components/schemas/KeyQuestion' } }
+    ScanChunk:
+      type: object
+      required: [checksum, sheets]
+      properties:
+        checksum: { type: string, description: 'sha256 of the canonical JSON of `sheets`; mismatch -> 422, resend.' }
+        sheets:
+          type: array
+          items:
+            type: object
+            required: [rollNumber, imageBase64, responses]
+            properties:
+              rollNumber: { type: string, description: 'The candidate application number.' }
+              imageBase64: { type: string }
+              responses: { type: object, additionalProperties: { type: string, nullable: true } }
+  responses:
+    Unauthorized: { description: Missing/invalid token, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Role not allowed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: State conflict, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+security: [{ bearer: [] }]
+paths:
+  # ------------------------------------------------------------------ application-service
+  /auth/register:
+    post:
+      tags: [application]
+      summary: Register a candidate (fee-waiver eligibility is decided server-side from category)
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password, fullName, dateOfBirth, phone], properties: { email: { type: string }, password: { type: string, minLength: 10 }, fullName: { type: string }, dateOfBirth: { type: string, format: date }, phone: { type: string }, category: { type: string, enum: [GENERAL, OBC, SC, ST, PWD] } } } } } }
+      responses: { '201': { description: Created }, '400': { description: Validation error }, '409': { $ref: '#/components/responses/Conflict' }, '429': { description: Rate limited } }
+  /auth/login:
+    post:
+      tags: [application]
+      summary: Log in (all roles). Rate limited, fails closed if Redis is down.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } } }
+      responses: { '200': { description: '{ token, role, candidateId, departmentId }' }, '401': { $ref: '#/components/responses/Unauthorized' } }
+  /me: { get: { tags: [application], summary: Current user and profile, responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } } } }
+  /me/photo:
+    put:
+      tags: [application]
+      summary: Upload photo (raw PNG/JPEG body, max 2 MB, magic-byte validated). Bumps photoVersion and regenerates ONLY this candidate's admit card.
+      requestBody: { required: true, content: { 'image/png': { schema: { type: string, format: binary } }, 'image/jpeg': { schema: { type: string, format: binary } } } }
+      responses: { '200': { description: '{ photoVersion, checksum }' }, '400': { description: Not a valid image }, '409': { $ref: '#/components/responses/Conflict' } }
+  /me/photo-url: { get: { tags: [application], summary: Short-lived signed URL to the caller's OWN photo, responses: { '200': { description: '{ url, expiresInSeconds }' } } } }
+  /catalog: { get: { tags: [application], summary: Open exams and districts (no personal data), security: [], responses: { '200': { description: OK } } } }
+  /applications:
+    get: { tags: [application], summary: My applications with payments and status history, responses: { '200': { description: OK } } }
+    post:
+      tags: [application]
+      summary: Submit the application (one per exam per candidate)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [examId, preferences], properties: { examId: { type: string, format: uuid }, preferences: { type: array, minItems: 3, maxItems: 3, items: { type: string, format: uuid }, description: three DIFFERENT district ids in preference order }, needsScribe: { type: boolean }, needsGroundFloor: { type: boolean } } } } } }
+      responses: { '201': { description: '{ applicationId, applicationNumber, status, feeDuePaise }' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /applications/{id}:
+    get: { tags: [application], summary: My application (404 for anyone else's), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: OK }, '404': { description: Not found or not yours } } }
+  /applications/{id}/payments:
+    post:
+      tags: [application]
+      summary: Start the exam-fee payment. Idempotent on `Idempotency-Key`.
+      description: 201 = order created; 202 = gateway outcome UNKNOWN (status PENDING; do NOT pay again); 409 = already paid / payment in progress.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 100 } }]
+      responses: { '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }, '200': { description: Replay of an earlier request }, '202': { description: Outcome unknown, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }, '409': { $ref: '#/components/responses/Conflict' } }
+  /objection-payments:
+    post: { tags: [application], summary: Pay the ₹100 fee for one objection (Idempotency-Key required), parameters: [{ name: Idempotency-Key, in: header, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [applicationId, objectionId], properties: { applicationId: { type: string }, objectionId: { type: string } } } } } }, responses: { '201': { description: Created }, '409': { $ref: '#/components/responses/Conflict' } } }
+  /payments/mine: { get: { tags: [application], summary: My payment history incl. gateway transactions and refunds, responses: { '200': { description: OK } } } }
+  /webhooks/payment:
+    post:
+      tags: [application, simulator]
+      summary: Payment gateway callback (HMAC-signed). Always 200 for duplicates/conflicts so the gateway stops retrying; conflicts are flagged for reconciliation.
+      security: [{ webhookSignature: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [eventId, orderId, status], properties: { eventId: { type: string, description: UNIQUE - duplicates are no-ops }, orderId: { type: string }, status: { type: string, enum: [SUCCEEDED, FAILED] }, txnId: { type: string }, amountPaise: { type: integer } } } } } }
+      responses: { '200': { description: '{ result: applied|duplicate|conflict, paymentId, status }' }, '401': { $ref: '#/components/responses/Unauthorized' } }
+  /admin/payments: { get: { tags: [application-admin], summary: Payments (finance), parameters: [{ name: status, in: query, schema: { type: string } }, { name: needsReconciliation, in: query, schema: { type: string, enum: ['true', 'false'] } }], responses: { '200': { description: OK }, '403': { $ref: '#/components/responses/Forbidden' } } } }
+  /admin/payments/summary: { get: { tags: [application-admin], summary: Counts and totals per status, responses: { '200': { description: OK } } } }
+  /admin/payments/reconcile: { post: { tags: [application-admin], summary: Reconcile one payment (body paymentId) or all unresolved ones against the gateway (FINANCE_ADMIN, SYSTEM_ADMIN; audited), responses: { '200': { description: OK } } } }
+  /admin/refunds: { get: { tags: [application-admin], summary: Refunds, responses: { '200': { description: OK } } } }
+  /admin/invariants: { get: { tags: [application-admin, examination-admin, evaluation-admin], summary: 'Server-side invariant check, served by EACH service for its own data (app: no duplicate live fees/double refunds; exam: capacity, one seat per candidate, accessibility, card validity; eval: trace completeness, no duplicate scores, active revision published)', responses: { '200': { description: '{ ok, violations }' } } } }
+  /admin/audit-logs: { get: { tags: [application-admin], summary: Audit trail (controller, system admin, finance), responses: { '200': { description: OK } } } }
+  /admin/users: { post: { tags: [application-admin], summary: Create a staff/department user (SYSTEM_ADMIN), responses: { '201': { description: Created } } } }
+  # ------------------------------------------------------------------ examination-service (:4002)
+  /verify/{token}:
+    get: { tags: [examination], summary: 'Public QR verification. Returns NO personal data; an invalidated/replaced card is `valid:false`.', security: [], parameters: [{ name: token, in: path, required: true, schema: { type: string } }], responses: { '200': { description: '{ valid, reason?, version?, exam?, centre?, shift? }' } } }
+  /me/seat: { get: { tags: [examination], summary: My allocated centre, shift and seat, responses: { '200': { description: OK } } } }
+  /me/admit-card: { get: { tags: [examination], summary: 'Admit card status incl. queue position while PENDING (cheap, indexed; safe to poll)', responses: { '200': { description: '{ status, version, queuePosition, queueLength }' } } } }
+  /me/admit-card/download: { get: { tags: [examination], summary: 'Signed download URL when READY (200), else 202 with queue position. Ownership checked server-side.', responses: { '200': { description: '{ url, version }' }, '202': { description: Not ready yet } } } }
+  /admin/bulk-setup: { post: { tags: [examination-admin], summary: 'Create a whole (fictional) exam: districts, centres, shifts, capacities; publishes exam.catalog.updated', responses: { '201': { description: Created } } } }
+  /admin/centres: { get: { tags: [examination-admin], summary: Centres with capacities, responses: { '200': { description: OK } } } }
+  /admin/allocation/run: { post: { tags: [examination-admin], summary: 'Queue an allocation run (202). The allocation-worker performs it; poll /admin/allocation/runs/{id}.', requestBody: { required: true, content: { application/json: { schema: { type: object, required: [examId], properties: { examId: { type: string, format: uuid } } } } } }, responses: { '202': { description: Run queued } } } }
+  /admin/allocation/runs/{id}: { get: { tags: [examination-admin], summary: Run status, allocated/unallocated counts and fingerprint, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: OK } } } }
+  /admin/allocation/summary: { get: { tags: [examination-admin], summary: Seats used per centre/shift, responses: { '200': { description: OK } } } }
+  /admin/centres/{id}/cancel: { post: { tags: [examination-admin], summary: Cancel a centre; the worker re-allocates only the displaced candidates and re-issues their cards, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '202': { description: Accepted } } } }
+  /admin/admit-cards/summary: { get: { tags: [examination-admin], summary: Cards per status, responses: { '200': { description: OK } } } }
+  /admin/admit-cards/{applicationId}/regenerate: { post: { tags: [examination-admin], summary: Re-issue one card at HIGH priority (overtakes the bulk run), parameters: [{ name: applicationId, in: path, required: true, schema: { type: string } }], responses: { '202': { description: Queued } } } }
+  /scan/batches: { post: { tags: [scanning], summary: Open or RESUME a batch (idempotent on batchKey); returns received chunk indexes and whether it is a duplicate of a completed batch, requestBody: { required: true, content: { application/json: { schema: { type: object, required: [batchKey, centreId, shiftId, expectedChunks, expectedSheets], properties: { batchKey: { type: string }, centreId: { type: string }, shiftId: { type: string }, expectedChunks: { type: integer }, expectedSheets: { type: integer } } } } } }, responses: { '201': { description: Created }, '200': { description: Existing batch (resume/duplicate) } } } }
+  /scan/batches/{id}/chunks/{index}: { put: { tags: [scanning], summary: Upload one chunk (safe to retry), parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: index, in: path, required: true, schema: { type: integer } }], requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ScanChunk' } } } }, responses: { '200': { description: '{ duplicate, accepted, quarantined }' }, '422': { description: Checksum mismatch - resend } } } }
+  /scan/batches/{id}/complete: { post: { tags: [scanning], summary: 'Finish the batch; 409 lists missing chunks. Routes each sheet: accepted -> evaluation event, unknown roll/absent candidate -> review.', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: OK }, '409': { $ref: '#/components/responses/Conflict' } } } }
+  /scan/reviews: { get: { tags: [scanning], summary: Manual review queue (corrupt image, unknown roll, absent candidate), responses: { '200': { description: OK } } } }
+  /attendance: { post: { tags: [scanning], summary: Record attendance (may arrive late/out of order; newest recordedAt wins), responses: { '200': { description: '{ received, applied, ignoredAsStale }' } } } }
+  # ------------------------------------------------------------------ evaluation-service (:4003)
+  /results/status: { get: { tags: [evaluation], summary: Whether results are scheduled/live (public), security: [], responses: { '200': { description: '{ now, scheduled, scheduledFor, live }' } } } }
+  /me/result: { get: { tags: [evaluation], summary: 'My result from the ACTIVE revision incl. breakdown, rank, trace, change explanation and revision history. 404 before the announced minute.', responses: { '200': { description: OK }, '404': { description: Not published / no result } } } }
+  /objections: { post: { tags: [evaluation], summary: File an objection (starts PENDING_PAYMENT; pay via /objection-payments on the application service), requestBody: { required: true, content: { application/json: { schema: { type: object, required: [questionNumber, claimedAnswer, justification], properties: { questionNumber: { type: integer }, claimedAnswer: { type: string }, justification: { type: string } } } } } }, responses: { '201': { description: Created }, '409': { $ref: '#/components/responses/Conflict' } } } }
+  /objections/mine: { get: { tags: [evaluation], summary: My objections and decisions, responses: { '200': { description: OK } } } }
+  /admin/answer-keys:
+    post: { tags: [evaluation-admin], summary: Publish a NEW immutable key version for a shift, requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AnswerKey' } } } }, responses: { '201': { description: '{ versionId, version }' } } }
+    get: { tags: [evaluation-admin], summary: Latest and all versions for an exam, parameters: [{ name: examId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: OK } } }
+  /admin/scoring/start: { post: { tags: [evaluation-admin], summary: 'Freeze latest key of EVERY shift and queue scoring of every sheet (re-run after a key revision)', responses: { '202': { description: '{ workflowId, scoreVersionId, totalSheets }' }, '409': { $ref: '#/components/responses/Conflict' } } } }
+  /admin/scoring/workflows/{id}: { get: { tags: [evaluation-admin], summary: 'Workflow state (RESCORING, NORMALISING, BUILDING_RESULTS, READY_TO_PUBLISH) and progress', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: OK } } } }
+  /admin/results/revisions: { get: { tags: [evaluation-admin], summary: Result revisions for an exam, parameters: [{ name: examId, in: query, required: true, schema: { type: string } }], responses: { '200': { description: OK } } } }
+  /admin/results/revisions/{id}/results: { get: { tags: [evaluation-admin], summary: Rows of a revision with trace fields and explanations, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: OK } } } }
+  /admin/results/revisions/{id}/verify: { post: { tags: [evaluation-admin], summary: Rebuild the ranking from history and compare with the stored list, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: '{ matches, rebuiltFingerprint, storedFingerprint, mismatches }' } } } }
+  /admin/results/publish: { post: { tags: [evaluation-admin], summary: 'Publish/schedule a revision (controller/exam admin). Refuses unless every sheet is scored against the latest key. A correction to a live result is visible immediately.', requestBody: { required: true, content: { application/json: { schema: { type: object, required: [revisionId, scheduledFor], properties: { revisionId: { type: string }, scheduledFor: { type: string, format: date-time }, reason: { type: string } } } } } }, responses: { '200': { description: OK }, '409': { $ref: '#/components/responses/Conflict' } } } }
+  /admin/objections: { get: { tags: [evaluation-admin], summary: Paid objections awaiting review, responses: { '200': { description: OK } } } }
+  /admin/objections/{id}/decide: { post: { tags: [evaluation-admin], summary: 'Decide once (409 on repeat). Upheld -> exactly one ₹100 refund.', parameters: [{ name: id, in: path, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [upheld, reason], properties: { upheld: { type: boolean }, reason: { type: string } } } } } }, responses: { '200': { description: OK }, '409': { $ref: '#/components/responses/Conflict' } } } }
+  /department/selected: { get: { tags: [department], summary: 'Selected candidates for MY department vacancies from the active revision + changes since the previous revision (DEPARTMENT_OFFICER only; own department only)', responses: { '200': { description: OK }, '403': { $ref: '#/components/responses/Forbidden' } } } }
+  # ------------------------------------------------------------------ common
+  /health: { get: { summary: Liveness (every service), security: [], responses: { '200': { description: OK } } } }
+  /ready: { get: { summary: 'Readiness: per-dependency up/down; 503 if any is down', security: [], responses: { '200': { description: Ready }, '503': { description: Not ready } } } }
+  /metrics: { get: { summary: Prometheus-style counters, security: [], responses: { '200': { description: text/plain } } } }
