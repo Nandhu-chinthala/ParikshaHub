@@ -25,6 +25,8 @@ export function SeatAndCard() {
   });
   const [verify, setVerify] = useState<Verify | null>(null);
   const [dlError, setDlError] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState('');
 
   const download = async () => {
     setDlError('');
@@ -35,9 +37,18 @@ export function SeatAndCard() {
     } catch (e) { setDlError((e as Error).message); }
   };
   const check = async () => {
-    if (!card.data?.qrToken) return;
-    const r = await examApi<Verify>(`/verify/${encodeURIComponent(card.data.qrToken)}`); // public endpoint, no personal data
-    setVerify(r.data);
+    setVerify(null);
+    setVerifyError('');
+    if (!card.data?.qrToken) { setVerifyError('The QR code is not available yet. Please reload the page and try again.'); return; }
+    setVerifying(true);
+    try {
+      const r = await examApi<Verify>(`/verify/${encodeURIComponent(card.data.qrToken)}`); // public endpoint, no personal data
+      setVerify(r.data);
+    } catch (e) {
+      setVerifyError((e as Error).message);
+    } finally {
+      setVerifying(false);
+    }
   };
 
   const err = seat.error as ApiError | null;
@@ -72,11 +83,12 @@ export function SeatAndCard() {
             <>
               <div className="ok">Admit card ready (version {card.data.version}).</div>
               <button className="primary" onClick={download}>Download admit card (PDF)</button>{' '}
-              <button className="primary" onClick={check}>Check its QR code</button>
+              <button className="primary" onClick={check} disabled={verifying}>{verifying ? 'Checking…' : 'Check its QR code'}</button>
               {dlError && <div className="err">{dlError}</div>}
+              {verifyError && <div className="err">{verifyError}</div>}
               {verify && (
                 <div className={verify.valid ? 'ok' : 'err'}>
-                  {verify.valid ? `VALID — ${verify.exam}, ${verify.centre}, shift ${verify.shift}` : `INVALID — ${verify.reason}`}
+                  <strong>{verify.valid ? `VALID — ${verify.exam}, ${verify.centre}, shift ${verify.shift}` : `INVALID — ${verify.reason}`}</strong>
                   <br /><small>The verifier sees no personal data. A replaced or cancelled card shows as invalid.</small>
                 </div>
               )}
