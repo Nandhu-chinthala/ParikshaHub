@@ -27,7 +27,21 @@ export class Broker {
   constructor(private readonly url: string, private readonly logger: Logger, private readonly onFatal: (err: Error) => void = () => process.exit(1)) {}
 
   async connect(): Promise<void> {
-    this.conn = await amqp.connect(this.url, { heartbeat: 30 });
+    // On a cold start the broker container can be "healthy" before its AMQP port accepts connections (found on the first
+    // fresh-clone start). Retry for up to ~60 s instead of crashing; only a broker that never comes up is fatal.
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= 30; attempt++) {
+      try {
+        this.conn = await amqp.connect(this.url, { heartbeat: 30 });
+        lastErr = undefined;
+        break;
+      } catch (err) {
+        lastErr = err;
+        this.logger.warn({ attempt, err: (err as Error).message }, 'amqp not reachable yet, retrying');
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+    if (lastErr) throw lastErr;
     this.conn.on('error', (err: Error) => this.logger.error({ err }, 'amqp connection error'));
     this.conn.on('close', () => {
       if (!this.closing) this.onFatal(new Error('AMQP connection closed unexpectedly'));
