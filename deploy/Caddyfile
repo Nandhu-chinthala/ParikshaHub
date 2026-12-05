@@ -1,0 +1,20 @@
+# Reverse proxy + automatic HTTPS (Let's Encrypt). PUBLIC_HOST is e.g. demo.example.com or 203-0-113-10.sslip.io
+{$PUBLIC_HOST} {
+	encode gzip
+	# The browser talks to ONE origin; Caddy forwards by path prefix (prefix is stripped).
+	handle_path /api/* {
+		reverse_proxy application-service:4001
+	}
+	handle_path /exam/* {
+		reverse_proxy examination-service:4002
+	}
+	handle_path /eval/* {
+		reverse_proxy evaluation-service:4003
+	}
+	handle_path /gateway/* {
+		reverse_proxy payment-gateway:5001
+	}
+	handle {
+		reverse_proxy frontend:80
+	}
+}

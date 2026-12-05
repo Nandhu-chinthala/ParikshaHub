@@ -18,7 +18,7 @@ export function registerRoutes(deps: Deps) {
     const admin = [auth, requireRole('EXAM_ADMIN', 'CONTROLLER', 'SYSTEM_ADMIN')];
     const adminWrite = [auth, requireRole('EXAM_ADMIN', 'SYSTEM_ADMIN')];
     const scanner = [auth, requireRole('SCANNING_OPERATOR', 'EXAM_ADMIN', 'SYSTEM_ADMIN')];
-    const lim = (name: string, max: number, windowMs: number) => (deps.redis ? [rateLimit(deps.redis, deps.logger, { name, max, windowMs })] : []);
+    const lim = (name: string, max: number, windowMs: number) => (deps.redis ? [rateLimit(deps.redis, deps.logger, { name, max, windowMs, key: (req) => req.user?.userId ?? req.ip ?? 'unknown' })] : []);
 
     // ---------- public ----------
     r.get('/verify/:token', ...lim('verify', 600, 60_000), asyncHandler(async (req, res) => {

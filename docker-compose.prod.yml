@@ -1,0 +1,37 @@
+# Production-style override. Usage (on the server):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env up -d --build
+# Only Caddy (80/443) is reachable from the internet; databases, broker and object store are internal.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [frontend, application-service, payment-gateway]
+
+  frontend:
+    build:
+      context: .
+      target: web
+      args:
+        VITE_API_URL: https://${PUBLIC_HOST}/api
+        VITE_GATEWAY_URL: https://${PUBLIC_HOST}/gateway
+        VITE_GATEWAY_CONTROL_KEY: ${GATEWAY_CONTROL_KEY}
+    ports: !reset []
+
+  # Close every other published port (the UIs of RabbitMQ/MinIO would otherwise be exposed).
+  postgres: { ports: !reset [] }
+  redis: { ports: !reset [] }
+  rabbitmq: { ports: !reset [] }
+  minio: { ports: !reset [] }
+  application-service: { ports: !reset [] }
+  examination-service: { ports: !reset [] }
+  evaluation-service: { ports: !reset [] }
+  payment-gateway: { ports: !reset [] }
+
+volumes:
+  caddydata: {}

@@ -48,6 +48,8 @@ services:
     hostname: rabbitmq   # a stable hostname is required: the Erlang node name (rabbit@rabbitmq) is stored in the data volume
     environment:
       RABBITMQ_NODENAME: rabbit@rabbitmq
+      # Stop the Erlang VM from busy-waiting: on a small/shared Docker VM it otherwise burns >100% CPU while idle.
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+sbwt none +sbwtdcpu none +sbwtdio none"
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-parikshahub}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     volumes: [rabbitdata:/var/lib/rabbitmq]
@@ -124,7 +126,7 @@ services:
   evaluation-service:
     image: parikshahub-app:local
     restart: unless-stopped
-    environment: { <<: *node-env, PORT: "4003" }
+    environment: { <<: *node-env, PORT: "4003", RESULT_RATE_LIMIT_PER_MIN: "${RESULT_RATE_LIMIT_PER_MIN:-60}" }
     command: ["node", "apps/evaluation-service/dist/index.js"]
     ports: ["4003:4003"]
     depends_on:

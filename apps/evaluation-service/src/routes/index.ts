@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { AppError, asyncHandler } from '@parikshahub/shared';
@@ -16,7 +17,7 @@ export function registerRoutes(deps: Deps) {
     const auth = authenticate(deps.config.JWT_SECRET);
     const evaluator = [auth, requireRole('EVALUATOR', 'EXAM_ADMIN', 'CONTROLLER', 'SYSTEM_ADMIN')];
     const publisher = [auth, requireRole('CONTROLLER', 'EXAM_ADMIN', 'SYSTEM_ADMIN')];
-    const lim = (name: string, max: number, windowMs: number) => (deps.redis ? [rateLimit(deps.redis, deps.logger, { name, max, windowMs })] : []);
+    const lim = (name: string, max: number, windowMs: number) => (deps.redis ? [rateLimit(deps.redis, deps.logger, { name, max, windowMs, key: (req) => req.user?.userId ?? req.ip ?? 'unknown' })] : []);
 
     // ---------- public: only whether/when results go live (the announced time is public by definition) ----------
     r.get('/results/status', asyncHandler(async (req, res) => {
@@ -27,7 +28,7 @@ export function registerRoutes(deps: Deps) {
     }));
 
     // ---------- candidate ----------
-    r.get('/me/result', auth, requireRole('CANDIDATE'), ...lim('result', 60, 60_000), asyncHandler(async (req, res) => {
+    r.get('/me/result', auth, requireRole('CANDIDATE'), ...lim('result', deps.config.RESULT_RATE_LIMIT_PER_MIN ?? 60, 60_000), asyncHandler(async (req, res) => {
       res.json(await lookupResult(deps, user(req).candidateId ?? ''));
     }));
     r.post('/objections', auth, requireRole('CANDIDATE'), ...lim('objection', 30, 3_600_000), asyncHandler(async (req, res) => {
@@ -87,6 +88,25 @@ export function registerRoutes(deps: Deps) {
     }));
     r.post('/admin/objections/:id/decide', ...evaluator, asyncHandler(async (req, res) => {
       res.json(await decideObjection(deps, user(req).userId, req.params.id!, z.object({ upheld: z.boolean(), reason: z.string().min(3) }).parse(req.body)));
+    }));
+    /**
+     * Ask the notification worker to tell every candidate something (e.g. "your result is published").
+     * One `notification.requested` event per candidate is created with ONE set-based INSERT into the outbox. The businessKey
+     * (broadcastKey + candidate) is what makes it exactly-once per channel: repeating the broadcast creates no second notification.
+     */
+    r.post('/admin/notifications/broadcast', ...publisher, asyncHandler(async (req, res) => {
+      const b = z.object({ broadcastKey: z.string().min(3).max(80), kind: z.string().min(2).max(40).default('RESULT'), message: z.string().min(3).max(300), applicationNumberPrefix: z.string().max(40).optional() }).parse(req.body);
+      const corr = randomUUID();
+      const prefix = b.applicationNumberPrefix ?? '';
+      const queued = await deps.db.$executeRaw`
+        INSERT INTO eval."OutboxEvent" (id, "eventType", envelope, "createdAt", attempts)
+        SELECT g.id, 'notification.requested.v1',
+               jsonb_build_object('eventId', g.id, 'type', 'notification.requested', 'version', 1, 'occurredAt', to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                 'producer', 'evaluation-service', 'correlationId', ${corr}::text, 'causationId', NULL, 'traceId', ${corr}::text,
+                 'payload', jsonb_build_object('candidateId', g."candidateId", 'kind', ${b.kind}::text, 'businessKey', ${b.broadcastKey + ':'}::text || g."candidateId", 'message', ${b.message}::text)),
+               now(), 0
+        FROM (SELECT gen_random_uuid() AS id, rc."candidateId" FROM eval."ResultCandidate" rc WHERE rc."applicationNumber" LIKE ${prefix} || '%') g`;
+      res.status(202).json({ queued, broadcastKey: b.broadcastKey });
     }));
     r.get('/admin/invariants', ...evaluator, asyncHandler(async (_q, res) => { res.json(await evalInvariants(deps.db)); }));
     r.post('/admin/department-vacancies', auth, requireRole('SYSTEM_ADMIN', 'EXAM_ADMIN'), asyncHandler(async (req, res) => {

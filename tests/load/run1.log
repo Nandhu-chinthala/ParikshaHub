@@ -1,0 +1,456 @@
+Unable to find image 'grafana/k6:latest' locally
+latest: Pulling from grafana/k6
+4f4fb700ef54: Pulling fs layer
+b46f6d67c0bc: Pulling fs layer
+2fdc73d4d0db: Pulling fs layer
+e2de96513ba9: Pulling fs layer
+4f4fb700ef54: Already exists
+44136fa355b3: Already exists
+b46f6d67c0bc: Download complete
+ca3bf2ad0d23: Download complete
+e2de96513ba9: Download complete
+e2de96513ba9: Pull complete
+b46f6d67c0bc: Pull complete
+2fdc73d4d0db: Download complete
+2fdc73d4d0db: Pull complete
+4f4fb700ef54: Pull complete
+Digest: sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e
+Status: Downloaded newer image for grafana/k6:latest
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /load/result-lookup.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 200 max VUs, 2m20s max duration (incl. graceful stop):
+              * lookups: Up to 200 looping VUs for 1m50s over 6 stages (gracefulRampDown: 30s, gracefulStop: 30s)
+
+
+Init      [  40% ] 081/200 VUs initialized
+lookups   [   0% ]
+
+Init      [  90% ] 179/200 VUs initialized
+lookups   [   0% ]
+
+running (0m00.8s), 005/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   1% ] 005/200 VUs  0m00.8s/1m50.0s
+
+running (0m01.8s), 006/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   2% ] 006/200 VUs  0m01.8s/1m50.0s
+
+running (0m02.9s), 007/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   3% ] 007/200 VUs  0m02.9s/1m50.0s
+
+running (0m03.8s), 008/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   3% ] 008/200 VUs  0m03.8s/1m50.0s
+
+running (0m04.8s), 009/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   4% ] 009/200 VUs  0m04.8s/1m50.0s
+
+running (0m05.8s), 010/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   5% ] 010/200 VUs  0m05.8s/1m50.0s
+
+running (0m06.8s), 011/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   6% ] 011/200 VUs  0m06.8s/1m50.0s
+
+running (0m07.8s), 012/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   7% ] 012/200 VUs  0m07.8s/1m50.0s
+
+running (0m08.9s), 013/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   8% ] 013/200 VUs  0m08.9s/1m50.0s
+
+running (0m09.8s), 014/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [   9% ] 014/200 VUs  0m09.8s/1m50.0s
+
+running (0m10.8s), 015/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  10% ] 015/200 VUs  0m10.8s/1m50.0s
+
+running (0m11.8s), 016/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  11% ] 016/200 VUs  0m11.8s/1m50.0s
+
+running (0m12.8s), 017/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  12% ] 017/200 VUs  0m12.8s/1m50.0s
+
+running (0m13.8s), 018/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  13% ] 018/200 VUs  0m13.8s/1m50.0s
+
+running (0m14.8s), 019/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  13% ] 019/200 VUs  0m14.8s/1m50.0s
+
+running (0m15.8s), 020/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  14% ] 020/200 VUs  0m15.8s/1m50.0s
+
+running (0m16.8s), 021/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  15% ] 021/200 VUs  0m16.8s/1m50.0s
+
+running (0m17.8s), 022/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  16% ] 022/200 VUs  0m17.8s/1m50.0s
+
+running (0m18.8s), 023/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  17% ] 023/200 VUs  0m18.8s/1m50.0s
+
+running (0m19.8s), 024/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  18% ] 024/200 VUs  0m19.8s/1m50.0s
+
+running (0m20.8s), 026/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  19% ] 026/200 VUs  0m20.8s/1m50.0s
+
+running (0m21.9s), 027/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  20% ] 027/200 VUs  0m21.9s/1m50.0s
+
+running (0m23.0s), 028/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  21% ] 028/200 VUs  0m23.0s/1m50.0s
+
+running (0m23.8s), 029/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  22% ] 029/200 VUs  0m23.8s/1m50.0s
+
+running (0m24.8s), 030/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  23% ] 030/200 VUs  0m24.8s/1m50.0s
+
+running (0m25.9s), 032/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  24% ] 032/200 VUs  0m25.9s/1m50.0s
+
+running (0m26.8s), 033/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  24% ] 033/200 VUs  0m26.8s/1m50.0s
+
+running (0m27.8s), 034/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  25% ] 034/200 VUs  0m27.8s/1m50.0s
+
+running (0m28.8s), 036/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  26% ] 036/200 VUs  0m28.8s/1m50.0s
+
+running (0m29.9s), 037/200 VUs, 0 complete and 0 interrupted iterations
+lookups   [  27% ] 037/200 VUs  0m29.9s/1m50.0s
+time="2026-12-05T10:44:45Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:44:45Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:44:45Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:44:45Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m30.8s), 038/200 VUs, 4 complete and 0 interrupted iterations
+lookups   [  28% ] 038/200 VUs  0m30.8s/1m50.0s
+time="2026-12-05T10:44:46Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m31.9s), 039/200 VUs, 6 complete and 0 interrupted iterations
+lookups   [  29% ] 039/200 VUs  0m31.9s/1m50.0s
+time="2026-12-05T10:44:47Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m32.8s), 041/200 VUs, 8 complete and 0 interrupted iterations
+lookups   [  30% ] 041/200 VUs  0m32.8s/1m50.0s
+
+running (0m33.8s), 042/200 VUs, 8 complete and 0 interrupted iterations
+lookups   [  31% ] 042/200 VUs  0m33.8s/1m50.0s
+
+running (0m35.0s), 043/200 VUs, 8 complete and 0 interrupted iterations
+lookups   [  32% ] 043/200 VUs  0m35.0s/1m50.0s
+
+running (0m35.8s), 044/200 VUs, 8 complete and 0 interrupted iterations
+lookups   [  33% ] 044/200 VUs  0m35.8s/1m50.0s
+
+running (0m36.9s), 046/200 VUs, 9 complete and 0 interrupted iterations
+lookups   [  34% ] 046/200 VUs  0m36.9s/1m50.0s
+
+running (0m37.8s), 047/200 VUs, 9 complete and 0 interrupted iterations
+lookups   [  34% ] 047/200 VUs  0m37.8s/1m50.0s
+time="2026-12-05T10:44:53Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m38.8s), 048/200 VUs, 11 complete and 0 interrupted iterations
+lookups   [  35% ] 048/200 VUs  0m38.8s/1m50.0s
+time="2026-12-05T10:44:54Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m39.9s), 049/200 VUs, 18 complete and 0 interrupted iterations
+lookups   [  36% ] 049/200 VUs  0m39.9s/1m50.0s
+time="2026-12-05T10:44:55Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m40.8s), 052/200 VUs, 20 complete and 0 interrupted iterations
+lookups   [  37% ] 052/200 VUs  0m40.8s/1m50.0s
+time="2026-12-05T10:44:56Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m41.8s), 054/200 VUs, 24 complete and 0 interrupted iterations
+lookups   [  38% ] 054/200 VUs  0m41.8s/1m50.0s
+time="2026-12-05T10:44:57Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m42.8s), 057/200 VUs, 26 complete and 0 interrupted iterations
+lookups   [  39% ] 057/200 VUs  0m42.8s/1m50.0s
+time="2026-12-05T10:44:58Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m43.8s), 059/200 VUs, 29 complete and 0 interrupted iterations
+lookups   [  40% ] 059/200 VUs  0m43.8s/1m50.0s
+time="2026-12-05T10:44:59Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (0m44.9s), 062/200 VUs, 37 complete and 0 interrupted iterations
+lookups   [  41% ] 062/200 VUs  0m44.9s/1m50.0s
+
+running (0m45.8s), 064/200 VUs, 43 complete and 0 interrupted iterations
+lookups   [  42% ] 064/200 VUs  0m45.8s/1m50.0s
+
+running (0m46.8s), 067/200 VUs, 49 complete and 0 interrupted iterations
+lookups   [  43% ] 067/200 VUs  0m46.8s/1m50.0s
+
+running (0m47.8s), 069/200 VUs, 55 complete and 0 interrupted iterations
+lookups   [  43% ] 069/200 VUs  0m47.8s/1m50.0s
+
+running (0m48.8s), 072/200 VUs, 65 complete and 0 interrupted iterations
+lookups   [  44% ] 072/200 VUs  0m48.8s/1m50.0s
+
+running (0m49.8s), 074/200 VUs, 70 complete and 0 interrupted iterations
+lookups   [  45% ] 074/200 VUs  0m49.8s/1m50.0s
+
+running (0m50.8s), 077/200 VUs, 84 complete and 0 interrupted iterations
+lookups   [  46% ] 077/200 VUs  0m50.8s/1m50.0s
+
+running (0m51.8s), 079/200 VUs, 87 complete and 0 interrupted iterations
+lookups   [  47% ] 079/200 VUs  0m51.8s/1m50.0s
+
+running (0m52.9s), 082/200 VUs, 101 complete and 0 interrupted iterations
+lookups   [  48% ] 082/200 VUs  0m52.9s/1m50.0s
+
+running (0m53.8s), 084/200 VUs, 101 complete and 0 interrupted iterations
+lookups   [  49% ] 084/200 VUs  0m53.8s/1m50.0s
+
+running (0m54.9s), 086/200 VUs, 101 complete and 0 interrupted iterations
+lookups   [  50% ] 086/200 VUs  0m54.9s/1m50.0s
+
+running (0m55.9s), 089/200 VUs, 101 complete and 0 interrupted iterations
+lookups   [  51% ] 089/200 VUs  0m55.9s/1m50.0s
+
+running (0m57.0s), 092/200 VUs, 101 complete and 0 interrupted iterations
+lookups   [  52% ] 092/200 VUs  0m57.0s/1m50.0s
+
+running (0m57.8s), 094/200 VUs, 103 complete and 0 interrupted iterations
+lookups   [  53% ] 094/200 VUs  0m57.8s/1m50.0s
+
+running (0m58.8s), 097/200 VUs, 114 complete and 0 interrupted iterations
+lookups   [  53% ] 097/200 VUs  0m58.8s/1m50.0s
+
+running (0m59.8s), 099/200 VUs, 116 complete and 0 interrupted iterations
+lookups   [  54% ] 099/200 VUs  0m59.8s/1m50.0s
+
+running (1m00.8s), 104/200 VUs, 117 complete and 0 interrupted iterations
+lookups   [  55% ] 104/200 VUs  1m00.8s/1m50.0s
+
+running (1m01.9s), 107/200 VUs, 117 complete and 0 interrupted iterations
+lookups   [  56% ] 107/200 VUs  1m01.9s/1m50.0s
+
+running (1m03.5s), 111/200 VUs, 117 complete and 0 interrupted iterations
+lookups   [  58% ] 111/200 VUs  1m03.5s/1m50.0s
+
+running (1m04.0s), 112/200 VUs, 117 complete and 0 interrupted iterations
+lookups   [  59% ] 112/200 VUs  1m04.4s/1m50.0s
+
+running (1m04.8s), 113/200 VUs, 118 complete and 0 interrupted iterations
+lookups   [  59% ] 113/200 VUs  1m04.8s/1m50.0s
+
+running (1m06.0s), 116/200 VUs, 124 complete and 0 interrupted iterations
+lookups   [  60% ] 116/200 VUs  1m06.0s/1m50.0s
+
+running (1m06.9s), 118/200 VUs, 130 complete and 0 interrupted iterations
+lookups   [  61% ] 118/200 VUs  1m06.9s/1m50.0s
+
+running (1m07.8s), 118/200 VUs, 132 complete and 0 interrupted iterations
+lookups   [  62% ] 118/200 VUs  1m07.8s/1m50.0s
+
+running (1m08.8s), 125/200 VUs, 134 complete and 0 interrupted iterations
+lookups   [  63% ] 125/200 VUs  1m08.8s/1m50.0s
+
+running (1m10.2s), 150/200 VUs, 135 complete and 0 interrupted iterations
+lookups   [  64% ] 150/200 VUs  1m10.2s/1m50.0s
+
+running (1m11.1s), 155/200 VUs, 139 complete and 0 interrupted iterations
+lookups   [  65% ] 155/200 VUs  1m11.1s/1m50.0s
+
+running (1m11.9s), 156/200 VUs, 142 complete and 0 interrupted iterations
+lookups   [  65% ] 156/200 VUs  1m11.9s/1m50.0s
+
+running (1m12.9s), 159/200 VUs, 145 complete and 0 interrupted iterations
+lookups   [  66% ] 159/200 VUs  1m12.9s/1m50.0s
+
+running (1m14.0s), 167/200 VUs, 146 complete and 0 interrupted iterations
+lookups   [  67% ] 167/200 VUs  1m14.0s/1m50.0s
+
+running (1m22.2s), 199/200 VUs, 177 complete and 0 interrupted iterations
+lookups   [  75% ] 199/200 VUs  1m22.2s/1m50.0s
+
+running (1m22.4s), 199/200 VUs, 177 complete and 0 interrupted iterations
+lookups   [  75% ] 199/200 VUs  1m22.4s/1m50.0s
+
+running (1m22.8s), 199/200 VUs, 177 complete and 0 interrupted iterations
+lookups   [  75% ] 199/200 VUs  1m22.8s/1m50.0s
+
+running (1m22.9s), 199/200 VUs, 180 complete and 0 interrupted iterations
+lookups   [  75% ] 199/200 VUs  1m22.9s/1m50.0s
+
+running (1m30.2s), 200/200 VUs, 208 complete and 0 interrupted iterations
+lookups   [  82% ] 200/200 VUs  1m30.2s/1m50.0s
+
+running (1m31.5s), 200/200 VUs, 214 complete and 0 interrupted iterations
+lookups   [  83% ] 200/200 VUs  1m31.5s/1m50.0s
+
+running (1m32.0s), 200/200 VUs, 216 complete and 0 interrupted iterations
+lookups   [  84% ] 200/200 VUs  1m32.0s/1m50.0s
+
+running (1m33.0s), 200/200 VUs, 228 complete and 0 interrupted iterations
+lookups   [  85% ] 200/200 VUs  1m33.0s/1m50.0s
+
+running (1m33.9s), 200/200 VUs, 231 complete and 0 interrupted iterations
+lookups   [  85% ] 200/200 VUs  1m33.9s/1m50.0s
+
+running (1m34.8s), 200/200 VUs, 232 complete and 0 interrupted iterations
+lookups   [  86% ] 200/200 VUs  1m34.8s/1m50.0s
+
+running (1m35.8s), 200/200 VUs, 236 complete and 0 interrupted iterations
+lookups   [  87% ] 200/200 VUs  1m35.8s/1m50.0s
+
+running (1m36.9s), 200/200 VUs, 236 complete and 0 interrupted iterations
+lookups   [  88% ] 200/200 VUs  1m36.9s/1m50.0s
+
+running (1m37.8s), 200/200 VUs, 237 complete and 0 interrupted iterations
+lookups   [  89% ] 200/200 VUs  1m37.8s/1m50.0s
+
+running (1m38.9s), 200/200 VUs, 240 complete and 0 interrupted iterations
+lookups   [  90% ] 200/200 VUs  1m38.9s/1m50.0s
+
+running (1m40.1s), 200/200 VUs, 241 complete and 0 interrupted iterations
+lookups   [  91% ] 200/200 VUs  1m40.1s/1m50.0s
+
+running (1m40.9s), 200/200 VUs, 241 complete and 0 interrupted iterations
+lookups   [  92% ] 200/200 VUs  1m40.9s/1m50.0s
+
+running (1m41.9s), 200/200 VUs, 241 complete and 0 interrupted iterations
+lookups   [  93% ] 200/200 VUs  1m41.9s/1m50.0s
+
+running (1m42.8s), 200/200 VUs, 241 complete and 0 interrupted iterations
+lookups   [  93% ] 200/200 VUs  1m42.8s/1m50.0s
+
+running (1m43.8s), 200/200 VUs, 245 complete and 0 interrupted iterations
+lookups   [  94% ] 200/200 VUs  1m43.8s/1m50.0s
+
+running (1m44.8s), 200/200 VUs, 245 complete and 0 interrupted iterations
+lookups   [  95% ] 200/200 VUs  1m44.8s/1m50.0s
+
+running (1m45.8s), 199/200 VUs, 246 complete and 0 interrupted iterations
+lookups   [  96% ] 199/200 VUs  1m45.8s/1m50.0s
+
+running (1m46.8s), 198/200 VUs, 247 complete and 0 interrupted iterations
+lookups   [  97% ] 198/200 VUs  1m46.8s/1m50.0s
+
+running (1m47.9s), 197/200 VUs, 248 complete and 0 interrupted iterations
+lookups   [  98% ] 197/200 VUs  1m47.9s/1m50.0s
+
+running (1m48.8s), 196/200 VUs, 250 complete and 0 interrupted iterations
+lookups   [  99% ] 196/200 VUs  1m48.8s/1m50.0s
+
+running (1m49.9s), 195/200 VUs, 251 complete and 0 interrupted iterations
+lookups   [ 100% ] 195/200 VUs  1m49.9s/1m50.0s
+
+running (1m50.8s), 178/200 VUs, 268 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (1m51.8s), 173/200 VUs, 273 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (1m52.8s), 169/200 VUs, 277 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (1m53.8s), 161/200 VUs, 285 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (1m54.9s), 153/200 VUs, 293 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (1m55.8s), 148/200 VUs, 298 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (1m56.8s), 143/200 VUs, 303 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+time="2026-12-05T10:46:11Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:12Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (1m57.8s), 139/200 VUs, 307 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (1m58.8s), 129/200 VUs, 317 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:13Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:14Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:14Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:14Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+time="2026-12-05T10:46:14Z" level=warning msg="Request Failed" error="Get \"http://host.docker.internal:4003/me/result\": EOF"
+
+running (1m59.8s), 114/200 VUs, 332 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m00.8s), 097/200 VUs, 349 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m01.8s), 077/200 VUs, 369 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m02.8s), 072/200 VUs, 374 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m03.8s), 053/200 VUs, 393 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m04.8s), 041/200 VUs, 405 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m05.8s), 023/200 VUs, 423 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m06.8s), 010/200 VUs, 436 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m07.8s), 001/200 VUs, 445 complete and 0 interrupted iterations
+lookups ↓ [ 100% ] 192/200 VUs  1m50s
+
+running (2m07.9s), 000/200 VUs, 446 complete and 0 interrupted iterations
+lookups ✓ [ 100% ] 000/200 VUs  1m50s
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 892    6.972283/s
+    checks_succeeded...: 63.45% 566 out of 892
+    checks_failed......: 36.54% 326 out of 892
+
+    ✗ status is 200
+      ↳  26% — ✓ 120 / ✗ 326
+    ✓ has a rank
+
+    HTTP
+    http_req_duration..............: avg=25.8s  min=752.2ms  med=30.23s p(90)=43.34s p(95)=48.17s p(99)=52.13s max=53.22s
+      { expected_response:true }...: avg=19.46s min=752.2ms  med=16.19s p(90)=47.78s p(95)=51.8s  p(99)=52.79s max=53.22s
+    http_req_failed................: 73.09% 326 out of 446
+    http_reqs......................: 446    3.486141/s
+
+    EXECUTION
+    iteration_duration.............: avg=28.77s min=782.69ms med=32.61s p(90)=48.65s p(95)=51.42s p(99)=53.21s max=58.93s
+    iterations.....................: 446    3.486141/s
+    vus............................: 1      min=0          max=200
+    vus_max........................: 200    min=74         max=200
+
+    NETWORK
+    data_received..................: 670 kB 5.2 kB/s
+    data_sent......................: 218 kB 1.7 kB/s
+
+
+
+
+running (2m07.9s), 000/200 VUs, 446 complete and 0 interrupted iterations
+lookups ✓ [ 100% ] 000/200 VUs  1m50s
+K6-EXIT=0

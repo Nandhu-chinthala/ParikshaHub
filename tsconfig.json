@@ -39,6 +39,12 @@
     },
     {
       "path": "workers/scoring-worker"
+    },
+    {
+      "path": "simulators/messaging-vendor"
+    },
+    {
+      "path": "workers/notification-worker"
     }
   ]
 }

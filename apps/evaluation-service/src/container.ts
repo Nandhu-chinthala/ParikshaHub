@@ -5,7 +5,7 @@ import type { Metrics, Redis } from '@parikshahub/platform';
 import type { EvalConfig } from './config';
 
 export interface Deps {
-  config: Pick<EvalConfig, 'JWT_SECRET' | 'CORS_ORIGINS'>;
+  config: Pick<EvalConfig, 'JWT_SECRET' | 'CORS_ORIGINS'> & { RESULT_RATE_LIMIT_PER_MIN?: number };
   logger: Logger;
   db: Db;
   redis: Redis | null;

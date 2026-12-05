@@ -1,0 +1,36 @@
+17:10:06
+
+> parikshahub@0.1.0 scenario
+> tsx --env-file-if-exists=.env tests/scenarios/src/cli.ts run 4 --cards 2500
+
+
+=== Scenario 4: Admit-card worker killed halfway; run finishes with no gaps/duplicates (seed 42) ===
+[11:40:52]   2500 admit cards queued; waiting until the run is roughly half done
+[11:41:22]   FAULT: killing admit-card-worker  ($ docker compose kill admit-card-worker)
+ Container parikshahub-admit-card-worker-1 Killing 
+ Container parikshahub-admit-card-worker-1 Killed 
+[11:41:28]   killed at 1084/2500; 1112 ready after the kill
+[11:41:32]   RECOVERY: starting admit-card-worker  ($ docker compose start admit-card-worker)
+ Container parikshahub-redis-1 Waiting 
+ Container parikshahub-minio-1 Waiting 
+ Container parikshahub-postgres-1 Waiting 
+ Container parikshahub-rabbitmq-1 Waiting 
+ Container parikshahub-minio-1 Healthy 
+ Container parikshahub-rabbitmq-1 Healthy 
+ Container parikshahub-postgres-1 Healthy 
+ Container parikshahub-migrate-1 Starting 
+ Container parikshahub-redis-1 Healthy 
+ Container parikshahub-migrate-1 Started 
+ Container parikshahub-migrate-1 Waiting 
+ Container parikshahub-migrate-1 Exited 
+ Container parikshahub-examination-service-1 Waiting 
+ Container parikshahub-examination-service-1 Healthy 
+ Container parikshahub-admit-card-worker-1 Starting 
+ Container parikshahub-admit-card-worker-1 Started 
+[11:42:49]   invariants ok (exam)
+--- PASSED (158.5s)
+
+Summary
+  PASS  #4  Admit-card worker killed halfway; run finishes with no gaps/duplicates  (158.5s)
+TRIAL-EXIT=0
+17:12:50

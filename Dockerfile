@@ -12,7 +12,8 @@ COPY scripts ./scripts
 RUN npm ci
 ARG VITE_API_URL=http://localhost:4001
 ARG VITE_GATEWAY_URL=http://localhost:5001
-ENV VITE_API_URL=$VITE_API_URL VITE_GATEWAY_URL=$VITE_GATEWAY_URL DATABASE_URL=postgresql://build:build@localhost:5432/build
+ARG VITE_GATEWAY_CONTROL_KEY=dev-control-key
+ENV VITE_API_URL=$VITE_API_URL VITE_GATEWAY_URL=$VITE_GATEWAY_URL VITE_GATEWAY_CONTROL_KEY=$VITE_GATEWAY_CONTROL_KEY DATABASE_URL=postgresql://build:build@localhost:5432/build
 RUN npx prisma generate && npm run build:all
 
 FROM node:22-slim AS app

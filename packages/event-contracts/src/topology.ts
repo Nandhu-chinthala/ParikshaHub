@@ -21,7 +21,7 @@ export const QUEUES: Record<string, QueueSpec> = {
   'scoring.projection': { name: 'scoring.projection', bindings: ['sheet.accepted.*', 'objection.paid.*', 'attendance.recorded.*'], prefetch: 50 },
   'scoring': { name: 'scoring', bindings: ['rescoring.requested.*'], prefetch: 50 },
   'refunds': { name: 'refunds', bindings: ['objection.upheld.*'], prefetch: 10 },
-  'notification': { name: 'notification', bindings: ['notification.requested.*', 'seat.allocated.*', 'admitcard.ready.*', 'result.published.*', 'result.revised.*'], prefetch: 100 },
+  'notification': { name: 'notification', bindings: ['notification.requested.*', 'candidate.contact.registered.*', 'seat.allocated.*', 'admitcard.ready.*', 'result.published.*', 'result.revised.*'], prefetch: 100 },
   'department': { name: 'department', bindings: ['department.notification.requested.*', 'result.published.*', 'result.revised.*'], prefetch: 20 },
   'scanning': { name: 'scanning', bindings: ['sheet.quarantined.*'], prefetch: 10 },
 };

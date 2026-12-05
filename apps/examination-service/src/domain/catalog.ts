@@ -94,5 +94,13 @@ export async function seedSyntheticCandidates(deps: Deps, input: { examId: strin
         'submittedAt', to_char(g."submittedAt" AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'fullName', g."fullName", 'dateOfBirth', g."dateOfBirth", 'photoKey', NULL, 'photoVersion', 0)),
       now(), 0
     FROM (SELECT gen_random_uuid() AS id, s.* FROM exam."CandidateSnapshot" s WHERE s."applicationNumber" LIKE ${'SYN-' + tag + '-%'}) g`;
+  await deps.db.$executeRaw`
+    INSERT INTO exam."OutboxEvent" (id, "eventType", envelope, "createdAt", attempts)
+    SELECT g.id, 'candidate.contact.registered.v1', jsonb_build_object('eventId', g.id, 'type', 'candidate.contact.registered', 'version', 1,
+      'occurredAt', to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'producer', 'examination-service', 'correlationId', ${'seed-' + tag}::text,
+      'causationId', NULL, 'traceId', ${'seed-' + tag}::text,
+      'payload', jsonb_build_object('candidateId', g."candidateId", 'phone', '+91' || lpad((abs(hashtext(g."applicationNumber")) % 10000000000)::text, 10, '0'), 'fullName', g."fullName")),
+      now(), 0
+    FROM (SELECT gen_random_uuid() AS id, s.* FROM exam."CandidateSnapshot" s WHERE s."applicationNumber" LIKE ${'SYN-' + tag + '-%'}) g`;
   return { created: rows.length };
 }
