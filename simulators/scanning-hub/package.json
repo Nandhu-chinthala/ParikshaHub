@@ -1,0 +1,8 @@
+{
+  "name": "@parikshahub/scanning-hub-sim",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/hub.js",
+  "types": "dist/hub.d.ts",
+  "dependencies": { "@parikshahub/domain": "0.1.0" }
+}
