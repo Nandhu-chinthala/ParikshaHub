@@ -1,0 +1,1300 @@
+// ParikshaHub data model. ONE Prisma schema, FOUR PostgreSQL schemas = four ownership zones:
+//   app    -> application-service  (identity, applications, payments, refunds)
+//   exam   -> examination-service + allocation/admit-card/scanning workers
+//   eval   -> evaluation-service + scoring worker
+//   notify -> notification-worker (+ department delivery)
+// RULES: (1) NO foreign keys across schemas - cross-service references are plain string ids kept in sync by events.
+//        (2) Each service connects with a DB role that can only touch its own schema (prisma/sql/roles.sql).
+//        (3) Money is integer paise. Scores are Decimal. History tables are append-only.
+// Constraints Prisma cannot express (partial unique indexes, CHECKs, immutability triggers) live in
+// prisma/sql/constraints.sql and are appended to the migration (docs/decisions/0002-db-constraints.md).
+
+generator client {
+  provider        = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["app", "exam", "eval", "notify"]
+}
+
+// ============================================================ app schema
+
+enum Role {
+  CANDIDATE
+  EXAM_ADMIN
+  FINANCE_ADMIN
+  SCANNING_OPERATOR
+  EVALUATOR
+  CONTROLLER
+  DEPARTMENT_OFFICER
+  SYSTEM_ADMIN
+
+  @@schema("app")
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  PAYMENT_PENDING
+  PAID
+  ALLOCATED
+  UNALLOCATED
+  WITHDRAWN
+
+  @@schema("app")
+}
+
+enum PaymentKind {
+  EXAM_FEE
+  OBJECTION_FEE
+
+  @@schema("app")
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  WAIVED
+
+  @@schema("app")
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  COMPLETED
+  FAILED
+
+  @@schema("app")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         Role
+  departmentId String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  candidate  CandidateProfile?
+  department Department?       @relation(fields: [departmentId], references: [id])
+
+  @@index([role])
+  @@schema("app")
+}
+
+model Department {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  users     User[]
+
+  @@schema("app")
+}
+
+model CandidateProfile {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  fullName    String
+  dateOfBirth DateTime @db.Date
+  phone       String
+  category    String   @default("GENERAL")
+  /// Decided server-side at application time; never trusted from the client.
+  feeWaiverEligible Boolean @default(false)
+  photoKey      String?
+  photoChecksum String?
+  /// Incremented on every photo change; admit cards embed it to detect staleness.
+  photoVersion  Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user         User             @relation(fields: [userId], references: [id])
+  applications Application[]
+  photos       CandidatePhoto[]
+
+  @@schema("app")
+}
+
+model CandidatePhoto {
+  id          String   @id @default(uuid())
+  candidateId String
+  version     Int
+  objectKey   String
+  checksum    String
+  contentType String
+  sizeBytes   Int
+  createdAt   DateTime @default(now())
+
+  candidate CandidateProfile @relation(fields: [candidateId], references: [id])
+
+  @@unique([candidateId, version])
+  @@schema("app")
+}
+
+model Application {
+  id                String            @id @default(uuid())
+  applicationNumber String            @unique
+  candidateId       String
+  /// exam.Exam id (plain reference, no FK across schemas)
+  examId            String
+  status            ApplicationStatus @default(SUBMITTED)
+  pref1DistrictId   String
+  pref2DistrictId   String
+  pref3DistrictId   String
+  needsScribe       Boolean           @default(false)
+  needsGroundFloor  Boolean           @default(false)
+  accessibilityNote String?
+  submittedAt       DateTime          @default(now())
+  /// Optimistic-lock counter.
+  version           Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  candidate CandidateProfile          @relation(fields: [candidateId], references: [id])
+  payments  Payment[]
+  history   ApplicationStatusHistory[]
+
+  /// One application per candidate per exam.
+  @@unique([candidateId, examId])
+  @@index([examId, submittedAt])
+  @@schema("app")
+}
+
+model ApplicationStatusHistory {
+  id            String            @id @default(uuid())
+  applicationId String
+  status        ApplicationStatus
+  note          String?
+  createdAt     DateTime          @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+
+  @@index([applicationId, createdAt])
+  @@schema("app")
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  applicationId  String
+  kind           PaymentKind
+  /// OBJECTION_FEE only: the eval.Objection this fee pays for.
+  objectionId    String?       @unique
+  amountPaise    Int
+  status         PaymentStatus @default(INITIATED)
+  /// Client-supplied key: retrying the same request returns the same payment, never a second one.
+  idempotencyKey String        @unique
+  /// Our order reference sent to the gateway.
+  gatewayOrderId String?       @unique
+  /// Gateway transaction id, set on success. UNIQUE: one gateway txn can never settle two payments.
+  gatewayTxnId   String?       @unique
+  needsReconciliation Boolean  @default(false)
+  initiatedAt    DateTime      @default(now())
+  settledAt      DateTime?
+  version        Int           @default(0)
+  updatedAt      DateTime      @updatedAt
+
+  application  Application          @relation(fields: [applicationId], references: [id])
+  transactions PaymentTransaction[]
+  refund       Refund?
+
+  @@index([applicationId, kind])
+  @@index([status, initiatedAt])
+  @@schema("app")
+}
+
+/// Append-only log of every gateway interaction (callback, status poll, timeout). Never updated.
+model PaymentTransaction {
+  id             String   @id @default(uuid())
+  paymentId      String
+  /// Gateway-provided unique event id => duplicate callbacks collide on this unique key.
+  gatewayEventId String   @unique
+  source         String // CALLBACK | STATUS_POLL | TIMEOUT
+  outcome        String // SUCCEEDED | FAILED | UNKNOWN
+  decision       String // APPLIED | DUPLICATE | CONFLICT
+  rawPayload     Json
+  receivedAt     DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId, receivedAt])
+  @@schema("app")
+}
+
+model Refund {
+  id              String       @id @default(uuid())
+  /// The ORIGINAL payment being refunded. UNIQUE => at most one refund per payment (exactly-once refunds).
+  paymentId       String       @unique
+  /// null for duplicate-charge refunds raised by reconciliation
+  objectionId     String?      @unique
+  reason          String       @default("OBJECTION_UPHELD")
+  amountPaise     Int
+  status          RefundStatus @default(REQUESTED)
+  idempotencyKey  String       @unique
+  gatewayRefundId String?      @unique
+  createdAt       DateTime     @default(now())
+  completedAt     DateTime?
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@schema("app")
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  scope          String
+  key            String
+  requestHash    String
+  responseStatus Int?
+  responseBody   Json?
+  createdAt      DateTime @default(now())
+
+  @@unique([scope, key])
+  @@schema("app")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorRole  String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@schema("app")
+}
+
+model AppOutboxEvent {
+  id          String    @id @default(uuid())
+  eventType   String
+  envelope    Json
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+  attempts    Int       @default(0)
+
+  @@index([publishedAt, createdAt])
+  @@map("OutboxEvent")
+  @@schema("app")
+}
+
+model AppInboxMessage {
+  eventId     String   @id
+  consumer    String
+  processedAt DateTime @default(now())
+
+  @@map("InboxMessage")
+  @@schema("app")
+}
+
+// ============================================================ exam schema
+
+enum CentreStatus {
+  ACTIVE
+  CANCELLED
+
+  @@schema("exam")
+}
+
+enum SeatStatus {
+  ACTIVE
+  CANCELLED
+  SUPERSEDED
+
+  @@schema("exam")
+}
+
+enum AdmitCardVersionStatus {
+  PENDING
+  GENERATING
+  READY
+  INVALIDATED
+  FAILED
+
+  @@schema("exam")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+
+  @@schema("exam")
+}
+
+enum ScanBatchStatus {
+  UPLOADING
+  COMPLETE
+  PROCESSING
+  PROCESSED
+
+  @@schema("exam")
+}
+
+enum SheetStatus {
+  RECEIVED
+  ACCEPTED
+  QUARANTINED
+  NEEDS_REVIEW
+  REVIEWED
+
+  @@schema("exam")
+}
+
+model Exam {
+  id       String   @id @default(uuid())
+  name     String
+  examDate DateTime @db.Date
+  feePaise Int      @default(50000)
+  createdAt DateTime @default(now())
+
+  shifts Shift[]
+
+  @@schema("exam")
+}
+
+model District {
+  id      String   @id @default(uuid())
+  code    String   @unique
+  name    String
+  centres Centre[]
+
+  @@schema("exam")
+}
+
+model Centre {
+  id          String       @id @default(uuid())
+  code        String       @unique
+  districtId  String
+  name        String
+  address     String
+  status      CentreStatus @default(ACTIVE)
+  cancelledAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  district   District              @relation(fields: [districtId], references: [id])
+  capacities CentreShiftCapacity[]
+
+  @@index([districtId, status])
+  @@schema("exam")
+}
+
+model Shift {
+  id        String   @id @default(uuid())
+  examId    String
+  code      String
+  startsAt  DateTime
+  createdAt DateTime @default(now())
+
+  exam       Exam                  @relation(fields: [examId], references: [id])
+  capacities CentreShiftCapacity[]
+
+  @@unique([examId, code])
+  @@schema("exam")
+}
+
+model CentreShiftCapacity {
+  id              String @id @default(uuid())
+  centreId        String
+  shiftId         String
+  /// Seats usable by anyone.
+  generalSeats    Int
+  /// Ground-floor / scribe-room seats, reserved for accessibility candidates first.
+  accessibleSeats Int
+  /// Denormalised counter maintained ONLY inside the allocation transaction; CHECK(allocated <= total) in DB.
+  allocatedSeats  Int    @default(0)
+
+  centre Centre @relation(fields: [centreId], references: [id])
+  shift  Shift  @relation(fields: [shiftId], references: [id])
+
+  @@unique([centreId, shiftId])
+  @@schema("exam")
+}
+
+/// Projection of application + payment data needed by exam-side workers. Filled by events; never joined to app schema.
+model CandidateSnapshot {
+  applicationId     String   @id
+  candidateId       String
+  applicationNumber String   @unique
+  examId            String
+  fullName          String
+  dateOfBirth       String
+  pref1DistrictId   String
+  pref2DistrictId   String
+  pref3DistrictId   String
+  needsScribe       Boolean
+  needsGroundFloor  Boolean
+  submittedAt       DateTime
+  photoKey          String?
+  photoVersion      Int      @default(0)
+  /// Only paid/waived applications are eligible for allocation.
+  feeSettled        Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  @@index([examId, feeSettled, submittedAt])
+  @@schema("exam")
+}
+
+model AllocationRun {
+  id          String    @id @default(uuid())
+  examId      String
+  status      String // RUNNING | COMPLETED | FAILED
+  fingerprint String?
+  allocated   Int       @default(0)
+  unallocated Int       @default(0)
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([examId, startedAt])
+  @@schema("exam")
+}
+
+model SeatAllocation {
+  id             String     @id @default(uuid())
+  applicationId  String
+  runId          String
+  centreId       String
+  shiftId        String
+  seatNumber     Int
+  preferenceRank Int
+  status         SeatStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now())
+
+  @@index([applicationId, status])
+  @@index([centreId, shiftId, status])
+  @@schema("exam")
+}
+
+model UnallocatedCandidate {
+  applicationId String   @id
+  runId         String
+  reason        String
+  createdAt     DateTime @default(now())
+
+  @@schema("exam")
+}
+
+model AccessibilityRequirement {
+  id               String   @id @default(uuid())
+  applicationId    String   @unique
+  needsScribe      Boolean
+  needsGroundFloor Boolean
+  note             String?
+  createdAt        DateTime @default(now())
+
+  @@schema("exam")
+}
+
+model AdmitCard {
+  id            String   @id @default(uuid())
+  applicationId String   @unique
+  /// Latest version number requested (monotonic).
+  latestVersion Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  versions AdmitCardVersion[]
+
+  @@schema("exam")
+}
+
+model AdmitCardVersion {
+  id                String                 @id @default(uuid())
+  admitCardId       String
+  version           Int
+  status            AdmitCardVersionStatus @default(PENDING)
+  /// 0 = normal (bulk), 10 = high (individual regeneration)
+  priority          Int                    @default(0)
+  allocationId      String
+  photoVersion      Int
+  objectKey         String?
+  /// SHA-256 of the QR token. The token is HMAC-signed over (applicationId, version).
+  qrTokenHash       String?
+  attempts          Int                    @default(0)
+  lockedBy          String?
+  lockedUntil       DateTime?
+  invalidatedReason String?
+  createdAt         DateTime               @default(now())
+  generatedAt       DateTime?
+
+  admitCard AdmitCard @relation(fields: [admitCardId], references: [id])
+
+  @@unique([admitCardId, version])
+  @@index([status, priority, createdAt])
+  @@schema("exam")
+}
+
+model Attendance {
+  id            String           @id @default(uuid())
+  applicationId String
+  shiftId       String
+  centreId      String
+  status        AttendanceStatus
+  /// When it actually happened at the centre (device clock). Newest recordedAt wins => out-of-order safe.
+  recordedAt    DateTime
+  receivedAt    DateTime         @default(now())
+
+  @@unique([applicationId, shiftId])
+  @@schema("exam")
+}
+
+model ScanBatch {
+  id             String          @id @default(uuid())
+  /// Client-computed identity of the whole batch => duplicate uploads collide here.
+  batchKey       String          @unique
+  centreId       String
+  shiftId        String
+  status         ScanBatchStatus @default(UPLOADING)
+  expectedChunks Int
+  expectedSheets Int
+  createdBy      String
+  createdAt      DateTime        @default(now())
+  completedAt    DateTime?
+
+  chunks ScanUploadChunk[]
+  sheets AnswerSheet[]
+
+  @@schema("exam")
+}
+
+model ScanUploadChunk {
+  id         String   @id @default(uuid())
+  batchId    String
+  chunkIndex Int
+  checksum   String
+  objectKey  String
+  sheetCount Int
+  receivedAt DateTime @default(now())
+
+  batch ScanBatch @relation(fields: [batchId], references: [id])
+
+  @@unique([batchId, chunkIndex])
+  @@schema("exam")
+}
+
+model AnswerSheet {
+  /// Deterministic: sha256(centre|shift|roll)[0..32] => the same sheet can never be stored twice.
+  id            String      @id
+  batchId       String
+  centreId      String
+  shiftId       String
+  rollNumber    String
+  applicationId String?
+  status        SheetStatus @default(RECEIVED)
+  imageKey      String
+  /// SHA-256 of the image bytes - copied onto every score for traceability.
+  checksum      String
+  responses     Json?
+  createdAt     DateTime    @default(now())
+
+  batch   ScanBatch     @relation(fields: [batchId], references: [id])
+  images  SheetImage[]
+  reviews SheetReview[]
+
+  @@index([batchId, status])
+  @@index([applicationId])
+  @@schema("exam")
+}
+
+model SheetImage {
+  id        String   @id @default(uuid())
+  sheetId   String
+  objectKey String
+  checksum  String
+  width     Int?
+  height    Int?
+  createdAt DateTime @default(now())
+
+  sheet AnswerSheet @relation(fields: [sheetId], references: [id])
+
+  @@schema("exam")
+}
+
+model SheetReview {
+  id         String    @id @default(uuid())
+  sheetId    String
+  /// CORRUPT_IMAGE | ABSENT_CANDIDATE | UNKNOWN_ROLL | MISSING
+  reason     String
+  status     String    @default("OPEN") // OPEN | RESOLVED | REJECTED
+  resolution String?
+  reviewerId String?
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  sheet AnswerSheet @relation(fields: [sheetId], references: [id])
+
+  /// One open review per sheet per reason (idempotent flagging).
+  @@unique([sheetId, reason])
+  @@index([status, reason])
+  @@schema("exam")
+}
+
+model ProcessingStatus {
+  id        String   @id @default(uuid())
+  subject   String   @unique // e.g. "scan-batch:<id>", "allocation:<runId>"
+  state     String
+  detail    Json?
+  updatedAt DateTime @updatedAt
+
+  @@schema("exam")
+}
+
+model ExamAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@map("AuditLog")
+  @@schema("exam")
+}
+
+model ExamOutboxEvent {
+  id          String    @id @default(uuid())
+  eventType   String
+  envelope    Json
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+  attempts    Int       @default(0)
+
+  @@index([publishedAt, createdAt])
+  @@map("OutboxEvent")
+  @@schema("exam")
+}
+
+model ExamInboxMessage {
+  eventId     String   @id
+  consumer    String
+  processedAt DateTime @default(now())
+
+  @@map("InboxMessage")
+  @@schema("exam")
+}
+
+// ============================================================ eval schema
+
+enum KeyStatus {
+  PROVISIONAL
+  FINAL
+
+  @@schema("eval")
+}
+
+enum ObjectionStatus {
+  PENDING_PAYMENT
+  PAID
+  UPHELD
+  REJECTED
+
+  @@schema("eval")
+}
+
+enum RevisionKind {
+  PROVISIONAL
+  FINAL
+  CORRECTION
+
+  @@schema("eval")
+}
+
+enum RevisionStatus {
+  BUILDING
+  READY
+  PUBLISHED
+  SUPERSEDED
+
+  @@schema("eval")
+}
+
+enum WorkflowState {
+  QUEUED
+  RESCORING
+  NORMALISING
+  BUILDING_RESULTS
+  READY_TO_PUBLISH
+  COMPLETED
+  FAILED
+
+  @@schema("eval")
+}
+
+model Question {
+  id      String @id @default(uuid())
+  examId  String
+  shiftId String
+  number  Int
+  text    String
+  options Json
+
+  @@unique([examId, shiftId, number])
+  @@schema("eval")
+}
+
+model AnswerKey {
+  id      String @id @default(uuid())
+  examId  String
+  shiftId String
+
+  versions AnswerKeyVersion[]
+
+  @@unique([examId, shiftId])
+  @@schema("eval")
+}
+
+/// IMMUTABLE once created (trigger in constraints.sql). A change = a new version row.
+model AnswerKeyVersion {
+  id          String    @id @default(uuid())
+  answerKeyId String
+  version     Int
+  status      KeyStatus @default(PROVISIONAL)
+  reason      String
+  createdBy   String
+  createdAt   DateTime  @default(now())
+
+  answerKey AnswerKey           @relation(fields: [answerKeyId], references: [id])
+  questions AnswerKeyQuestion[]
+
+  @@unique([answerKeyId, version])
+  @@schema("eval")
+}
+
+model AnswerKeyQuestion {
+  id              String   @id @default(uuid())
+  versionId       String
+  questionNumber  Int
+  acceptedAnswers String[]
+  dropped         Boolean  @default(false)
+
+  version AnswerKeyVersion @relation(fields: [versionId], references: [id])
+
+  @@unique([versionId, questionNumber])
+  @@schema("eval")
+}
+
+model Objection {
+  id                 String          @id @default(uuid())
+  applicationId      String
+  candidateId        String
+  shiftId            String
+  questionNumber     Int
+  answerKeyVersionId String
+  claimedAnswer      String
+  justification      String
+  status             ObjectionStatus @default(PENDING_PAYMENT)
+  /// app.Payment id of the ₹100 fee (set when paid).
+  feePaymentId       String?
+  createdAt          DateTime        @default(now())
+
+  decision ObjectionDecision?
+
+  /// A candidate can object to a question only once per key version.
+  @@unique([applicationId, shiftId, questionNumber, answerKeyVersionId])
+  @@index([status])
+  @@schema("eval")
+}
+
+model ObjectionDecision {
+  id                    String   @id @default(uuid())
+  objectionId           String   @unique
+  upheld                Boolean
+  decidedBy             String
+  reason                String
+  resultingKeyVersionId String?
+  decidedAt             DateTime @default(now())
+
+  objection Objection @relation(fields: [objectionId], references: [id])
+
+  @@schema("eval")
+}
+
+/// Projection of a scanned sheet (event sheet.accepted.v1). The image itself stays in object storage.
+model ScannedSheet {
+  sheetId       String   @id
+  applicationId String?
+  shiftId       String
+  checksum      String
+  responses     Json
+  flaggedAbsent Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([shiftId])
+  @@schema("eval")
+}
+
+model AttendanceFlag {
+  applicationId String   @id
+  absent        Boolean
+  recordedAt    DateTime
+
+  @@schema("eval")
+}
+
+/// Candidate data needed for results (DOB for tie-break, name for display).
+model ResultCandidate {
+  applicationId     String @id
+  candidateId       String
+  applicationNumber String @unique
+  fullName          String
+  dateOfBirth       String
+
+  @@schema("eval")
+}
+
+/// A scoring run = a ScoreVersion: the exact set of key versions + algorithm used.
+model ScoreVersion {
+  id               String   @id @default(uuid())
+  examId           String
+  label            String
+  algorithmVersion String
+  /// { "<shiftId>": "<answerKeyVersionId>" }
+  keyVersions      Json
+  createdAt        DateTime @default(now())
+
+  scores         Score[]
+  normalisations NormalisationVersion[]
+  workflows      RescoringWorkflow[]
+
+  @@schema("eval")
+}
+
+/// IMMUTABLE and UNIQUE per (scoreVersion, sheet): scoring twice is a no-op => idempotent.
+model Score {
+  id                 String   @id @default(uuid())
+  scoreVersionId     String
+  sheetId            String
+  applicationId      String?
+  shiftId            String
+  sheetChecksum      String
+  answerKeyVersionId String
+  algorithmVersion   String
+  correct            Int
+  wrong              Int
+  blank              Int
+  dropped            Int
+  rawMarks           Decimal  @db.Decimal(8, 2)
+  details            Json
+  createdAt          DateTime @default(now())
+
+  scoreVersion ScoreVersion @relation(fields: [scoreVersionId], references: [id])
+
+  @@unique([scoreVersionId, sheetId])
+  @@index([scoreVersionId, shiftId])
+  @@schema("eval")
+}
+
+model NormalisationVersion {
+  id             String   @id @default(uuid())
+  scoreVersionId String
+  version        Int
+  formulaVersion String
+  overallMean    Decimal  @db.Decimal(20, 10)
+  overallStdDev  Decimal  @db.Decimal(20, 10)
+  candidateCount Int
+  createdAt      DateTime @default(now())
+
+  scoreVersion ScoreVersion      @relation(fields: [scoreVersionId], references: [id])
+  shifts       ShiftStatistics[]
+
+  @@unique([scoreVersionId, version])
+  @@schema("eval")
+}
+
+model ShiftStatistics {
+  id                  String  @id @default(uuid())
+  normalisationId     String
+  shiftId             String
+  candidateCount      Int
+  mean                Decimal @db.Decimal(20, 10)
+  stdDev              Decimal @db.Decimal(20, 10)
+  zeroSdPolicyApplied Boolean @default(false)
+
+  normalisation NormalisationVersion @relation(fields: [normalisationId], references: [id])
+
+  @@unique([normalisationId, shiftId])
+  @@schema("eval")
+}
+
+/// Durable workflow row for a rescoring run; state survives crashes and is advanced by idempotent steps.
+model RescoringWorkflow {
+  id                 String        @id @default(uuid())
+  scoreVersionId     String
+  answerKeyVersionId String
+  state              WorkflowState @default(QUEUED)
+  totalSheets        Int           @default(0)
+  completedSheets    Int           @default(0)
+  failedSheets       Int           @default(0)
+  lastError          String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  scoreVersion ScoreVersion @relation(fields: [scoreVersionId], references: [id])
+
+  @@schema("eval")
+}
+
+model MeritList {
+  id        String   @id @default(uuid())
+  examId    String   @unique
+  createdAt DateTime @default(now())
+
+  revisions ResultRevision[]
+
+  @@schema("eval")
+}
+
+/// Immutable numbered snapshot of the whole result set. A correction creates revision N+1; N is never edited.
+model ResultRevision {
+  id              String         @id @default(uuid())
+  meritListId     String
+  examId          String
+  revisionNumber  Int
+  kind            RevisionKind
+  status          RevisionStatus @default(BUILDING)
+  reason          String
+  scoreVersionId  String
+  normalisationId String
+  candidateCount  Int            @default(0)
+  createdBy       String
+  createdAt       DateTime       @default(now())
+  publishedAt     DateTime?
+
+  meritList MeritList         @relation(fields: [meritListId], references: [id])
+  results   CandidateResult[]
+
+  @@unique([meritListId, revisionNumber])
+  @@schema("eval")
+}
+
+model MeritListRevision {
+  id          String   @id @default(uuid())
+  revisionId  String   @unique
+  /// SHA-256 of the canonical ranked list => proves a rebuild is identical.
+  fingerprint String
+  createdAt   DateTime @default(now())
+
+  @@schema("eval")
+}
+
+/// One row per candidate per revision. This table IS the independent read model for result lookups.
+model CandidateResult {
+  id                 String   @id @default(uuid())
+  revisionId         String
+  applicationId      String
+  applicationNumber  String
+  fullName           String
+  rank               Int
+  rawMarks           Decimal  @db.Decimal(8, 2)
+  normalisedMarks    Decimal  @db.Decimal(8, 2)
+  correct            Int
+  wrong              Int
+  blank              Int
+  dropped            Int
+  dateOfBirth        String
+  scoreId            String
+  sheetChecksum      String
+  answerKeyVersionId String
+  algorithmVersion   String
+  normalisationId    String
+  /// Human-readable change vs the previous revision (null for revision 1).
+  changeExplanation  String?
+  previousNormalised Decimal? @db.Decimal(8, 2)
+
+  revision ResultRevision @relation(fields: [revisionId], references: [id])
+
+  @@unique([revisionId, applicationId])
+  @@unique([revisionId, applicationNumber])
+  @@index([revisionId, rank])
+  @@schema("eval")
+}
+
+model PublicationSchedule {
+  id           String   @id @default(uuid())
+  examId       String   @unique
+  /// Result is invisible before this instant.
+  scheduledFor DateTime
+  revisionId   String
+  createdBy    String
+  createdAt    DateTime @default(now())
+
+  @@schema("eval")
+}
+
+/// THE ATOMIC VISIBILITY GATE. One row per exam; lookups read active revision + schedule in one query.
+model ActiveResult {
+  examId           String   @id
+  activeRevisionId String
+  scheduledFor     DateTime
+  updatedAt        DateTime @updatedAt
+
+  @@schema("eval")
+}
+
+model PublicationRevision {
+  id             String   @id @default(uuid())
+  examId         String
+  revisionId     String   @unique
+  revisionNumber Int
+  reason         String
+  publishedAt    DateTime @default(now())
+  publishedBy    String
+
+  @@index([examId, revisionNumber])
+  @@schema("eval")
+}
+
+model EvalAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@map("AuditLog")
+  @@schema("eval")
+}
+
+model EvalOutboxEvent {
+  id          String    @id @default(uuid())
+  eventType   String
+  envelope    Json
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+  attempts    Int       @default(0)
+
+  @@index([publishedAt, createdAt])
+  @@map("OutboxEvent")
+  @@schema("eval")
+}
+
+model EvalInboxMessage {
+  eventId     String   @id
+  consumer    String
+  processedAt DateTime @default(now())
+
+  @@map("InboxMessage")
+  @@schema("eval")
+}
+
+// ============================================================ notify schema
+
+enum Channel {
+  SMS
+  WHATSAPP
+
+  @@schema("notify")
+}
+
+enum NotificationState {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+
+  @@schema("notify")
+}
+
+enum DeliveryState {
+  PENDING
+  DELIVERED
+  FAILED
+
+  @@schema("notify")
+}
+
+model NotifyContact {
+  candidateId String @id
+  phone       String
+  fullName    String
+
+  @@schema("notify")
+}
+
+/// One business notification per (businessKey, channel). UNIQUE => no duplicate on the same channel, ever.
+model Notification {
+  id              String            @id @default(uuid())
+  candidateId     String
+  kind            String
+  businessKey     String
+  channel         Channel
+  message         String
+  state           NotificationState @default(PENDING)
+  attempts        Int               @default(0)
+  nextAttemptAt   DateTime          @default(now())
+  /// When we stop waiting for a delivery receipt and fall back to the next channel.
+  receiptDeadline DateTime?
+  createdAt       DateTime          @default(now())
+  deliveredAt     DateTime?
+
+  attemptLog NotificationAttempt[]
+  receipts   NotificationDeliveryReceipt[]
+
+  @@unique([businessKey, channel])
+  @@index([state, nextAttemptAt])
+  @@index([candidateId])
+  @@schema("notify")
+}
+
+model NotificationAttempt {
+  id              String   @id @default(uuid())
+  notificationId  String
+  attemptNumber   Int
+  /// HTTP-level outcome ONLY. A 2xx does NOT mean delivered; only a receipt does.
+  httpStatus      Int?
+  vendorMessageId String?
+  error           String?
+  createdAt       DateTime @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id])
+
+  @@unique([notificationId, attemptNumber])
+  @@schema("notify")
+}
+
+model NotificationDeliveryReceipt {
+  id              String   @id @default(uuid())
+  notificationId  String
+  vendorMessageId String   @unique
+  status          String // DELIVERED | FAILED
+  receivedAt      DateTime @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id])
+
+  @@schema("notify")
+}
+
+model DepartmentSubscription {
+  id            String   @id @default(uuid())
+  departmentId  String
+  examId        String
+  endpointUrl   String
+  /// HMAC secret used to sign payloads sent to this department.
+  signingSecret String
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  deliveries DepartmentDelivery[]
+
+  @@unique([departmentId, examId])
+  @@schema("notify")
+}
+
+/// Durable outbound delivery to a department. Survives endpoint downtime; retried until acknowledged.
+model DepartmentDelivery {
+  id             String        @id @default(uuid())
+  subscriptionId String
+  /// Source event id; (subscription, eventId) UNIQUE => one delivery per event per department.
+  eventId        String
+  revisionNumber Int
+  payload        Json
+  state          DeliveryState @default(PENDING)
+  attempts       Int           @default(0)
+  nextAttemptAt  DateTime      @default(now())
+  lastError      String?
+  receiptId      String?
+  createdAt      DateTime      @default(now())
+  deliveredAt    DateTime?
+
+  subscription DepartmentSubscription @relation(fields: [subscriptionId], references: [id])
+
+  @@unique([subscriptionId, eventId])
+  @@index([state, nextAttemptAt])
+  @@schema("notify")
+}
+
+model NotifyAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@map("AuditLog")
+  @@schema("notify")
+}
+
+model NotifyOutboxEvent {
+  id          String    @id @default(uuid())
+  eventType   String
+  envelope    Json
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+  attempts    Int       @default(0)
+
+  @@index([publishedAt, createdAt])
+  @@map("OutboxEvent")
+  @@schema("notify")
+}
+
+model NotifyInboxMessage {
+  eventId     String   @id
+  consumer    String
+  processedAt DateTime @default(now())
+
+  @@map("InboxMessage")
+  @@schema("notify")
+}
+
+// ---- projections added for event-carried state transfer (no cross-schema reads) ----
+
+/// app-side copy of exam + district reference data, filled from event exam.catalog.updated.v1
+model ExamCatalog {
+  examId   String   @id
+  name     String
+  examDate String
+  feePaise Int
+  updatedAt DateTime @updatedAt
+
+  @@schema("app")
+}
+
+model DistrictCatalog {
+  districtId String @id
+  code       String
+  name       String
+
+  @@schema("app")
+}
+
+/// eval-side copy of shifts (needed to validate answer keys / scoring)
+model ShiftCatalog {
+  shiftId String @id
+  examId  String
+  code    String
+
+  @@index([examId])
+  @@schema("eval")
+}
+
+/// Vacancies per department per exam; department officers see the top-N of the published merit list.
+model DepartmentVacancy {
+  id           String @id @default(uuid())
+  departmentId String
+  examId       String
+  postName     String
+  vacancies    Int
+
+  @@unique([departmentId, examId, postName])
+  @@schema("eval")
+}
+
+/// app-side copy of objections (from objection.created.v1) so objection fees can be validated without reading eval.
+model ObjectionRef {
+  objectionId   String @id
+  applicationId String
+  candidateId   String
+
+  @@schema("app")
+}

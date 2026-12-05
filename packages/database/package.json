@@ -1,0 +1,12 @@
+{
+  "name": "@parikshahub/database",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {
+    "@parikshahub/event-contracts": "0.1.0",
+    "@parikshahub/shared": "0.1.0",
+    "@prisma/client": "6.19.3"
+  }
+}
