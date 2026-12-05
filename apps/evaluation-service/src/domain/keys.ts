@@ -29,8 +29,8 @@ export async function publishAnswerKeyVersion(deps: Deps, actorId: string, input
   const shift = await deps.db.shiftCatalog.findUnique({ where: { shiftId: input.shiftId } });
   if (!shift || shift.examId !== input.examId) throw AppError.validation('Unknown shift for this exam');
   return deps.db.$transaction(async (tx) => {
-    await tx.$executeRaw`INSERT INTO eval."AnswerKey" (id, "examId", "shiftId") VALUES (gen_random_uuid(), ${input.examId}::uuid, ${input.shiftId}::uuid) ON CONFLICT ("examId", "shiftId") DO NOTHING`;
-    const key = (await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM eval."AnswerKey" WHERE "examId" = ${input.examId}::uuid AND "shiftId" = ${input.shiftId}::uuid FOR UPDATE`)[0]!;
+    await tx.$executeRaw`INSERT INTO eval."AnswerKey" (id, "examId", "shiftId") VALUES (gen_random_uuid(), ${input.examId}, ${input.shiftId}) ON CONFLICT ("examId", "shiftId") DO NOTHING`;
+    const key = (await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM eval."AnswerKey" WHERE "examId" = ${input.examId} AND "shiftId" = ${input.shiftId} FOR UPDATE`)[0]!;
     const last = await tx.answerKeyVersion.findFirst({ where: { answerKeyId: key.id }, orderBy: { version: 'desc' } });
     const version = (last?.version ?? 0) + 1;
     const v = await tx.answerKeyVersion.create({ data: { answerKeyId: key.id, version, status: input.status, reason: input.reason, createdBy: actorId } });
@@ -51,7 +51,7 @@ export async function loadKeyMap(db: Db, versionId: string): Promise<AnswerKeyMa
 export async function latestKeyVersions(db: Db, examId: string): Promise<Record<string, { versionId: string; version: number; status: string }>> {
   const rows = await db.$queryRaw<Array<{ shiftId: string; id: string; version: number; status: string }>>`
     SELECT DISTINCT ON (k."shiftId") k."shiftId", v.id, v.version, v.status::text AS status
-    FROM eval."AnswerKey" k JOIN eval."AnswerKeyVersion" v ON v."answerKeyId" = k.id WHERE k."examId" = ${examId}::uuid ORDER BY k."shiftId", v.version DESC`;
+    FROM eval."AnswerKey" k JOIN eval."AnswerKeyVersion" v ON v."answerKeyId" = k.id WHERE k."examId" = ${examId} ORDER BY k."shiftId", v.version DESC`;
   return Object.fromEntries(rows.map((r) => [r.shiftId, { versionId: r.id, version: r.version, status: r.status }]));
 }
 

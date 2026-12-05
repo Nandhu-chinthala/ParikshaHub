@@ -45,7 +45,7 @@ export async function createObjection(deps: Deps, user: AuthUser, input: z.infer
  */
 export async function decideObjection(deps: Deps, actorId: string, objectionId: string, input: { upheld: boolean; reason: string }) {
   return deps.db.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<Array<{ status: string; feePaymentId: string | null; applicationId: string }>>`SELECT status::text AS status, "feePaymentId", "applicationId" FROM eval."Objection" WHERE id = ${objectionId}::uuid FOR UPDATE`;
+    const rows = await tx.$queryRaw<Array<{ status: string; feePaymentId: string | null; applicationId: string }>>`SELECT status::text AS status, "feePaymentId", "applicationId" FROM eval."Objection" WHERE id = ${objectionId} FOR UPDATE`;
     const o = rows[0];
     if (!o) throw AppError.notFound('Objection not found');
     if (o.status === 'UPHELD' || o.status === 'REJECTED') throw AppError.conflict('Objection already decided');

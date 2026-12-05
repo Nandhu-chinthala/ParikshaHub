@@ -19,8 +19,9 @@ export function registerRoutes(deps: Deps) {
     const lim = (name: string, max: number, windowMs: number) => (deps.redis ? [rateLimit(deps.redis, deps.logger, { name, max, windowMs })] : []);
 
     // ---------- public: only whether/when results go live (the announced time is public by definition) ----------
-    r.get('/results/status', asyncHandler(async (_q, res) => {
-      const g = await deps.db.activeResult.findFirst({ orderBy: { updatedAt: 'desc' } });
+    r.get('/results/status', asyncHandler(async (req, res) => {
+      const examId = uuid.optional().parse(req.query.examId); // results are per exam
+      const g = await deps.db.activeResult.findFirst({ where: examId ? { examId } : {}, orderBy: { updatedAt: 'desc' } });
       const now = deps.clock.now();
       res.json({ now: now.toISOString(), scheduled: !!g, scheduledFor: g?.scheduledFor ?? null, live: !!g && g.scheduledFor.getTime() <= now.getTime() });
     }));
@@ -75,7 +76,7 @@ export function registerRoutes(deps: Deps) {
       const rows = await deps.db.$queryRaw<Array<Record<string, unknown>>>`
         SELECT cr."applicationNumber", cr.rank, cr."rawMarks"::text AS "rawMarks", cr."normalisedMarks"::text AS "normalisedMarks", cr."sheetChecksum",
                cr."answerKeyVersionId"::text AS "answerKeyVersionId", cr."algorithmVersion", cr."normalisationId"::text AS "normalisationId", cr."changeExplanation"
-        FROM eval."CandidateResult" cr WHERE cr."revisionId" = ${req.params.id}::uuid ORDER BY cr.rank LIMIT ${limit}`;
+        FROM eval."CandidateResult" cr WHERE cr."revisionId" = ${req.params.id} ORDER BY cr.rank LIMIT ${limit}`;
       res.json({ items: rows });
     }));
     r.post('/admin/results/revisions/:id/verify', ...evaluator, asyncHandler(async (req, res) => { res.json(await verifyRevision(deps.db, req.params.id!)); }));

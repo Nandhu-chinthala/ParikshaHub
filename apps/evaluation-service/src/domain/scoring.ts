@@ -82,11 +82,11 @@ export async function scoreOneSheet(deps: Deps, workflowId: string, sheetId: str
   return deps.db.$transaction(async (tx) => {
     const n = await tx.$executeRaw`
       INSERT INTO eval."Score" (id, "scoreVersionId", "sheetId", "applicationId", "shiftId", "sheetChecksum", "answerKeyVersionId", "algorithmVersion", correct, wrong, blank, dropped, "rawMarks", details, "createdAt")
-      VALUES (gen_random_uuid(), ${wf.scoreVersionId}::uuid, ${sheetId}, ${sheet.applicationId}, ${sheet.shiftId}, ${sheet.checksum}, ${keyVersionId}::uuid, ${wf.scoreVersion.algorithmVersion},
+      VALUES (gen_random_uuid(), ${wf.scoreVersionId}, ${sheetId}, ${sheet.applicationId}, ${sheet.shiftId}, ${sheet.checksum}, ${keyVersionId}, ${wf.scoreVersion.algorithmVersion},
               ${b.correct}, ${b.wrong}, ${b.blank}, ${b.dropped}, ${b.rawMarks}::numeric, ${JSON.stringify({ perQuestion: b.perQuestion })}::jsonb, now())
       ON CONFLICT ("scoreVersionId", "sheetId") DO NOTHING`;
     if (n === 0) return 'duplicate' as const;
-    await tx.$executeRaw`UPDATE eval."RescoringWorkflow" SET "completedSheets" = "completedSheets" + 1, "updatedAt" = now() WHERE id = ${workflowId}::uuid`;
+    await tx.$executeRaw`UPDATE eval."RescoringWorkflow" SET "completedSheets" = "completedSheets" + 1, "updatedAt" = now() WHERE id = ${workflowId}`;
     return 'scored' as const;
   });
 }
@@ -99,10 +99,10 @@ export async function scoreOneSheet(deps: Deps, workflowId: string, sheetId: str
 async function normaliseStep(deps: Deps, workflowId: string): Promise<boolean> {
   return deps.db.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<Array<{ state: string; completedSheets: number; totalSheets: number; scoreVersionId: string }>>`
-      SELECT state::text AS state, "completedSheets", "totalSheets", "scoreVersionId" FROM eval."RescoringWorkflow" WHERE id = ${workflowId}::uuid FOR UPDATE`;
+      SELECT state::text AS state, "completedSheets", "totalSheets", "scoreVersionId" FROM eval."RescoringWorkflow" WHERE id = ${workflowId} FOR UPDATE`;
     const wf = locked[0];
     if (!wf || wf.state !== 'RESCORING' || wf.completedSheets < wf.totalSheets) return false;
-    const scores = await tx.$queryRaw<Array<{ shiftId: string; raw: string }>>`SELECT "shiftId", "rawMarks"::text AS raw FROM eval."Score" WHERE "scoreVersionId" = ${wf.scoreVersionId}::uuid AND "applicationId" IS NOT NULL`;
+    const scores = await tx.$queryRaw<Array<{ shiftId: string; raw: string }>>`SELECT "shiftId", "rawMarks"::text AS raw FROM eval."Score" WHERE "scoreVersionId" = ${wf.scoreVersionId} AND "applicationId" IS NOT NULL`;
     if (scores.length === 0) throw new Error('no scores to normalise');
     const overall = computeStats(scores.map((s) => s.raw));
     const version = (await tx.normalisationVersion.count({ where: { scoreVersionId: wf.scoreVersionId } })) + 1;

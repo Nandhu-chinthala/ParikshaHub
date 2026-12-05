@@ -29,7 +29,7 @@ export async function computeRanked(db: Q, scoreVersionId: string, normalisation
   const rows = await db.$queryRaw<Array<Omit<ScoredRow, 'raw'> & { raw: string }>>`
     SELECT s.id, s."applicationId", s."shiftId", s."sheetChecksum", s."answerKeyVersionId"::text AS "answerKeyVersionId", s."algorithmVersion", s.correct, s.wrong, s.blank, s.dropped, s."rawMarks"::text AS raw,
            rc."applicationNumber", rc."fullName", rc."dateOfBirth"
-    FROM eval."Score" s JOIN eval."ResultCandidate" rc ON rc."applicationId" = s."applicationId" WHERE s."scoreVersionId" = ${scoreVersionId}::uuid`;
+    FROM eval."Score" s JOIN eval."ResultCandidate" rc ON rc."applicationId" = s."applicationId" WHERE s."scoreVersionId" = ${scoreVersionId}`;
   const expected = await db.score.count({ where: { scoreVersionId, applicationId: { not: null } } });
   if (rows.length !== expected) throw new Error(`${expected - rows.length} scored candidates have no candidate record yet; cannot build results`);
   const withNorm = rows.map((r) => {
@@ -69,7 +69,7 @@ function explain(prev: { raw: string; norm: string; rank: number } | undefined, 
  */
 export async function buildRevision(deps: Deps, workflowId: string): Promise<void> {
   await deps.db.$transaction(async (tx) => {
-    const wfRows = await tx.$queryRaw<Array<{ state: string; scoreVersionId: string }>>`SELECT state::text AS state, "scoreVersionId" FROM eval."RescoringWorkflow" WHERE id = ${workflowId}::uuid FOR UPDATE`;
+    const wfRows = await tx.$queryRaw<Array<{ state: string; scoreVersionId: string }>>`SELECT state::text AS state, "scoreVersionId" FROM eval."RescoringWorkflow" WHERE id = ${workflowId} FOR UPDATE`;
     const wf = wfRows[0];
     if (!wf || wf.state !== 'BUILDING_RESULTS') return; // someone else already did it
     const sv = await tx.scoreVersion.findUniqueOrThrow({ where: { id: wf.scoreVersionId } });
@@ -88,7 +88,7 @@ export async function buildRevision(deps: Deps, workflowId: string): Promise<voi
     let prevRows = new Map<string, { raw: string; norm: string; rank: number }>();
     const keyDiffs = new Map<string, { changed: number[]; dropped: number[] }>();
     if (prevPublished) {
-      const pr = await tx.$queryRaw<Array<{ applicationId: string; raw: string; norm: string; rank: number }>>`SELECT "applicationId", "rawMarks"::text AS raw, "normalisedMarks"::text AS norm, rank FROM eval."CandidateResult" WHERE "revisionId" = ${prevPublished.id}::uuid`;
+      const pr = await tx.$queryRaw<Array<{ applicationId: string; raw: string; norm: string; rank: number }>>`SELECT "applicationId", "rawMarks"::text AS raw, "normalisedMarks"::text AS norm, rank FROM eval."CandidateResult" WHERE "revisionId" = ${prevPublished.id}`;
       prevRows = new Map(pr.map((r) => [r.applicationId, r]));
       const prevSv = await tx.scoreVersion.findUniqueOrThrow({ where: { id: prevPublished.scoreVersionId } });
       for (const [shiftId, newKey] of Object.entries(sv.keyVersions as Record<string, string>)) {
@@ -170,7 +170,9 @@ export async function publishRevision(deps: Deps, actorId: string, input: { revi
 export async function lookupResult(deps: Deps, candidateId: string) {
   const rc = await deps.db.resultCandidate.findFirst({ where: { candidateId } });
   if (!rc) throw AppError.notFound('Result not available');
-  const gate = await deps.db.$queryRaw<Array<{ examId: string; activeRevisionId: string; scheduledFor: Date }>>`SELECT "examId", "activeRevisionId", "scheduledFor" FROM eval."ActiveResult" ORDER BY "updatedAt" DESC LIMIT 1`;
+  const gate = await deps.db.$queryRaw<Array<{ examId: string; activeRevisionId: string; scheduledFor: Date }>>`
+    SELECT ar."examId", ar."activeRevisionId", ar."scheduledFor" FROM eval."ActiveResult" ar
+    JOIN eval."CandidateResult" cr ON cr."revisionId" = ar."activeRevisionId" WHERE cr."applicationId" = ${rc.applicationId} LIMIT 1`; // the gate of THIS candidate's exam
   const g = gate[0];
   if (!g || g.scheduledFor.getTime() > deps.clock.now().getTime()) throw AppError.notFound('Results have not been published yet');
   const ver = await namespaceVersion(deps.redis, `results:${g.examId}`);
@@ -180,7 +182,7 @@ export async function lookupResult(deps: Deps, candidateId: string) {
              cr."sheetChecksum", cr."algorithmVersion", cr."normalisationId", cr."changeExplanation", cr."previousNormalised"::text AS "previousNormalised",
              rr."revisionNumber", rr.kind::text AS kind, rr.reason, rr."publishedAt", akv.version AS "answerKeyVersion"
       FROM eval."CandidateResult" cr JOIN eval."ResultRevision" rr ON rr.id = cr."revisionId" JOIN eval."AnswerKeyVersion" akv ON akv.id = cr."answerKeyVersionId"
-      WHERE cr."revisionId" = ${g.activeRevisionId}::uuid AND cr."applicationId" = ${rc.applicationId}`;
+      WHERE cr."revisionId" = ${g.activeRevisionId} AND cr."applicationId" = ${rc.applicationId}`;
     const r = rows[0];
     if (!r) throw AppError.notFound('No result for this candidate');
     const history = await deps.db.$queryRaw<Array<Record<string, unknown>>>`
@@ -198,7 +200,7 @@ export async function verifyRevision(db: Db, revisionId: string) {
   const ranked = await computeRanked(db, rev.scoreVersionId, rev.normalisationId);
   const stored = await db.meritListRevision.findUnique({ where: { revisionId } });
   const rebuilt = fingerprintRanked(ranked);
-  const rows = await db.$queryRaw<Array<{ applicationId: string; rank: number; norm: string }>>`SELECT "applicationId", rank, "normalisedMarks"::text AS norm FROM eval."CandidateResult" WHERE "revisionId" = ${revisionId}::uuid`;
+  const rows = await db.$queryRaw<Array<{ applicationId: string; rank: number; norm: string }>>`SELECT "applicationId", rank, "normalisedMarks"::text AS norm FROM eval."CandidateResult" WHERE "revisionId" = ${revisionId}`;
   const published = new Map(rows.map((r) => [r.applicationId, r]));
   const mismatches = ranked.filter((r) => { const p = published.get(r.applicationId); return !p || p.rank !== r.rank || p.norm !== r.normalised; }).length;
   return { revisionNumber: rev.revisionNumber, rebuiltFingerprint: rebuilt, storedFingerprint: stored?.fingerprint ?? null, matches: stored?.fingerprint === rebuilt && mismatches === 0 && rows.length === ranked.length, mismatches, candidates: ranked.length };
