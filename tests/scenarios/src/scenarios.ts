@@ -12,7 +12,7 @@ async function s01(ctx: Ctx): Promise<void> {
   await gw(ctx, '/control/reset');
   // Gateway takes the money but never answers the create-order request; later sends the success callback several times
   // (same event id, new event ids). Fault injection is deterministic: no randomness involved.
-  await gw(ctx, '/control', { timeoutOnCreate: true, createHangMs: 15_000, autoPayOnCreate: true, duplicateCallbacks: 2, duplicateNewIds: 2, payDelayMs: 300 });
+  await gw(ctx, '/control', { timeoutOnCreate: true, createHangMs: 15_000, autoPayOnCreate: true, duplicateCallbacks: 2, duplicateNewIds: 2, payDelayMs: 6000 }); // callbacks arrive AFTER our 3 s client timeout
 
   const email = `s01-${ctx.seed}-${Date.now()}@scenario.local`;
   const reg = await http('POST', `${ctx.urls.app}/auth/register`, { body: { email, password: API_PW, fullName: 'Scenario One', dateOfBirth: '1999-04-04', phone: '+919999900011', category: 'GENERAL' } });
@@ -25,7 +25,7 @@ async function s01(ctx: Ctx): Promise<void> {
   const key = `s01-${ctx.seed}-${Date.now()}`;
   const pay = () => http('POST', `${ctx.urls.app}/applications/${applicationId}/payments`, { token: tok, body: {}, headers: { 'idempotency-key': key } });
   const results = await Promise.all(Array.from({ length: 5 }, pay));
-  check(new Set(results.map((r) => r.body.id)).size === 1, 'concurrent identical requests created more than one payment');
+  check(new Set(results.map((r) => r.body.id)).size === 1, `concurrent identical requests created more than one payment: ${JSON.stringify(results.map((r) => [r.status, r.body.id ?? r.body.error?.message]))}`);
   check(results.some((r) => r.status === 202), 'gateway timeout was not surfaced as PENDING/202');
   check(results.every((r) => r.body.status !== 'FAILED'), 'a timeout was treated as a FAILURE');
   ctx.log('5 concurrent requests -> 1 payment; timeout reported as pending, not failed');
@@ -51,7 +51,9 @@ async function s01(ctx: Ctx): Promise<void> {
   const applied = p.transactions.filter((t: any) => t.outcome === 'SUCCEEDED' && t.decision === 'APPLIED');
   check(applied.length === 1, `success was APPLIED ${applied.length} times (must be exactly once)`);
   check(p.transactions.some((t: any) => t.decision === 'DUPLICATE'), 'duplicate callbacks were not recorded as duplicates');
-  check(p.needsReconciliation === true, 'conflicting FAILED callback was not flagged for reconciliation');
+  // The conflicting FAILED callback is RECORDED as a conflict and never applied. (The reconciliation sweeper may already have
+  // asked the gateway and cleared the review flag by now - that is correct behaviour, so we assert the durable evidence.)
+  check(p.transactions.some((t: any) => t.outcome === 'FAILED' && t.decision === 'CONFLICT'), 'conflicting FAILED callback was not recorded as a CONFLICT');
   const a = await http('GET', `${ctx.urls.app}/applications/${applicationId}`, { token: tok });
   check(a.body.status === 'PAID', `application status ${a.body.status}, expected PAID`);
 
@@ -101,7 +103,7 @@ async function s04(ctx: Ctx): Promise<void> {
   const run = await waitAllocationRun(ctx, r.body.id);
   const total = run.allocated as number;
   check(total > 0, 'nothing allocated');
-  const sum = async () => (await http('GET', `${ctx.urls.exam}/admin/admit-cards/summary`, { token: tok })).body as Record<string, number>;
+  const sum = async () => (await http('GET', `${ctx.urls.exam}/admin/admit-cards/summary?examId=${fx.examId}`, { token: tok })).body as Record<string, number>;
   ctx.log(`${total} admit cards queued; waiting until the run is roughly half done`);
 
   const half = await waitFor('generation to reach ~10-80%', async () => {
@@ -131,13 +133,13 @@ async function s04(ctx: Ctx): Promise<void> {
 
 /* ------------------------------------------------------------------ 7. interrupted scan upload + duplicate batch */
 async function s07(ctx: Ctx): Promise<void> {
-  const fx = await setupExam(ctx, { districts: 2, centresPerDistrict: 1, shifts: 2, seatsPerCentreShift: 200 });
+  const fx = await setupExam(ctx, { districts: 3, centresPerDistrict: 1, shifts: 2, seatsPerCentreShift: 200 });
   await seedSynthetic(ctx, fx, 240, 0.02);
   const evalTok = await login(ctx, 'evaluator');
   const tok = await login(ctx, 'scan');
   const centreId = fx.centreIds[0]!;
   const shiftId = fx.shiftIds[0]!;
-  const rolls = Array.from({ length: 200 }, (_, i) => rollNumber(ctx.seed, i));
+  const rolls = Array.from({ length: 200 }, (_, i) => rollNumber(ctx.seed, i, fx.examId));
   const sheets = generateSheets({ seed: ctx.seed, rollNumbers: rolls, corruptIndexes: [7, 77, 177] });
   const base = { apiBase: ctx.urls.exam, token: tok, centreId, shiftId, sheets, chunkSize: 20, log: ctx.log };
   const batchKey = createHash('sha256').update(`hub-1|${ctx.seed}|${Date.now()}`).digest('hex');
@@ -152,7 +154,7 @@ async function s07(ctx: Ctx): Promise<void> {
   ctx.log('upload interrupted after 3/10 chunks; server remembers them');
 
   // (b) the hub reconnects and RESUMES over a bad network (random resets, in-transit corruption)
-  const resumed = await uploadBatch({ ...base, batchKey, faults: { failRate: 0.15, corruptRate: 0.1, seed: ctx.seed } });
+  const resumed = await uploadBatch({ ...base, batchKey, faults: { failRate: 0.4, corruptRate: 0.25, seed: ctx.seed, maxRetries: 12 } });
   check(resumed.chunksSkipped === 3 && resumed.chunksSent === 7, `resume should send only the 7 missing chunks (sent ${resumed.chunksSent}, skipped ${resumed.chunksSkipped})`);
   check(resumed.retries > 0, 'the poor-network simulation produced no retries');
   const c = resumed.completion as any;
@@ -194,7 +196,7 @@ async function s10(ctx: Ctx): Promise<void> {
   const keyV1: Record<number, string[]> = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [i + 1, ['A']]));
 
   for (let s = 0; s < 3; s++) {
-    const rolls = Array.from({ length: total }, (_, i) => i).filter((i) => i % 3 === s).map((i) => rollNumber(ctx.seed, i));
+    const rolls = Array.from({ length: total }, (_, i) => i).filter((i) => i % 3 === s).map((i) => rollNumber(ctx.seed, i, fx.examId));
     const sheets = generateSheets({ seed: ctx.seed + s, rollNumbers: rolls, correctShare: 0.45 + s * 0.1, key: keyV1 });
     await uploadBatch({ apiBase: ctx.urls.exam, token: scan, batchKey: createHash('sha256').update(`s10|${ctx.seed}|${fx.examId}|${s}`).digest('hex'), centreId: fx.centreIds[0]!, shiftId: fx.shiftIds[s]!, sheets, chunkSize: 20 });
   }
@@ -224,13 +226,13 @@ async function s10(ctx: Ctx): Promise<void> {
   await runWorkflow('provisional answer key');
   const r1 = (await revisions()).find((r) => r.revisionNumber === 1);
   check(r1?.status === 'READY' && r1.candidateCount === total, 'revision 1 not built correctly');
-  const status0 = (await http('GET', `${ctx.urls.eval}/results/status`)).body;
+  const status0 = (await http('GET', `${ctx.urls.eval}/results/status?examId=${fx.examId}`)).body;
   check(!status0.live, 'results visible before being published');
   const when = new Date(Date.now() + 6000).toISOString();
   const p1 = await http('POST', `${ctx.urls.eval}/admin/results/publish`, { token: ctl, body: { revisionId: r1.id, scheduledFor: when } });
   check(p1.status === 200, `publish r1 failed ${p1.status} ${JSON.stringify(p1.body)}`);
-  check((await http('GET', `${ctx.urls.eval}/results/status`)).body.live === false, 'results went live BEFORE the announced minute');
-  await waitFor('results to go live at the announced time', async () => (await http('GET', `${ctx.urls.eval}/results/status`)).body.live === true, { timeoutMs: 30_000, intervalMs: 250 });
+  check((await http('GET', `${ctx.urls.eval}/results/status?examId=${fx.examId}`)).body.live === false, 'results went live BEFORE the announced minute');
+  await waitFor('results to go live at the announced time', async () => (await http('GET', `${ctx.urls.eval}/results/status?examId=${fx.examId}`)).body.live === true, { timeoutMs: 30_000, intervalMs: 250 });
   check((await http('POST', `${ctx.urls.eval}/admin/results/revisions/${r1.id}/verify`, { token: ev })).body.matches === true, 'revision 1 does not match its own history');
   const r1Rows = (await http('GET', `${ctx.urls.eval}/admin/results/revisions/${r1.id}/results?limit=5000`, { token: ev })).body.items as any[];
   ctx.log('revision 1 live');

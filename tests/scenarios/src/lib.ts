@@ -77,7 +77,7 @@ export function killService(ctx: Ctx, service: string): void {
   execSync(cmd, { stdio: 'inherit' });
 }
 export function startService(ctx: Ctx, service: string): void {
-  const cmd = (process.env.WORKER_START_CMD ?? 'docker compose up -d {service}').replace('{service}', service);
+  const cmd = (process.env.WORKER_START_CMD ?? 'docker compose start {service}').replace('{service}', service);
   ctx.log(`RECOVERY: starting ${service}  ($ ${cmd})`);
   execSync(cmd, { stdio: 'inherit' });
 }
@@ -104,7 +104,7 @@ export async function seedSynthetic(ctx: Ctx, fx: ExamFixture, count: number, ac
   check(r.status === 201, `seed-candidates failed (${r.status}); is ENABLE_DEV_ENDPOINTS=true? ${JSON.stringify(r.body)}`);
 }
 
-export const rollNumber = (seed: number, i: number) => `SYN-${seed.toString(36)}-${String(i).padStart(7, '0')}`;
+export const rollNumber = (seed: number, i: number, examId: string) => `SYN-${seed.toString(36)}${examId.slice(0, 4)}-${String(i).padStart(7, '0')}`;
 
 /** Runs EVERY server-side invariant check; any violation fails the scenario. */
 export async function assertInvariants(ctx: Ctx, which: Array<'app' | 'exam' | 'eval'>): Promise<void> {
