@@ -48,7 +48,7 @@ export async function enqueueEvent<K extends EventKey>(
     payload,
   };
   await tx.$executeRawUnsafe(
-    `INSERT INTO ${schema}."OutboxEvent" (id, "eventType", envelope, "createdAt", attempts) VALUES ($1::uuid, $2, $3::jsonb, now(), 0)`,
+    `INSERT INTO ${schema}."OutboxEvent" (id, "eventType", envelope, "createdAt", attempts) VALUES ($1, $2, $3::jsonb, now(), 0)`,
     eventId,
     key,
     JSON.stringify(envelope),
@@ -75,7 +75,7 @@ export async function relayOutboxOnce(db: Db, schema: SchemaName, publish: Publi
       for (const r of rows) await publish(r.envelope); // throws => tx rolls back, rows stay unpublished
       if (rows.length) {
         await tx.$executeRawUnsafe(
-          `UPDATE ${schema}."OutboxEvent" SET "publishedAt" = now(), attempts = attempts + 1 WHERE id = ANY($1::uuid[])`,
+          `UPDATE ${schema}."OutboxEvent" SET "publishedAt" = now(), attempts = attempts + 1 WHERE id = ANY($1::text[])`,
           rows.map((r) => r.id),
         );
       }

@@ -37,7 +37,7 @@ export function parseEnv<S extends z.ZodTypeAny>(schema: S, env: NodeJS.ProcessE
 /** Base config plus a PORT that defaults to the service's own port. */
 export function createServiceConfig<E extends z.ZodRawShape = {}>(env: NodeJS.ProcessEnv, defaultPort: number, extra?: E) {
   return parseEnv(
-    baseEnvSchema.extend({ PORT: z.coerce.number().int().min(1).max(65535).default(defaultPort) }).extend((extra ?? {}) as E),
+    baseEnvSchema.extend({ PORT: z.coerce.number().int().min(0).max(65535).default(defaultPort) }).extend((extra ?? {}) as E),
     env,
   );
 }

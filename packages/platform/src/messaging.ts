@@ -121,6 +121,9 @@ export class Broker {
   /** Queue depth for monitoring (ready + consumers). */
   async depth(queue: string): Promise<{ messages: number; consumers: number }> {
     const ch = await this.conn.createChannel();
+    // checkQueue on a missing queue makes the BROKER close the channel (404). Without an 'error' listener that event
+    // would crash the whole process, so always attach one.
+    ch.on('error', () => undefined);
     try {
       const r = await ch.checkQueue(queue);
       return { messages: r.messageCount, consumers: r.consumerCount };
@@ -141,6 +144,10 @@ export class Broker {
 
   async healthCheck(): Promise<void> {
     if (this.closing || !this.pub) throw new Error('amqp not connected');
-    await this.depth(`${EVENTS_EXCHANGE}.probe`).catch(() => undefined); // channel round trip (queue need not exist)
+    // A real round trip to the broker: open and close a channel. (An earlier version probed a non-existent queue, which made
+    // the broker close the channel with a 404 and crashed the service - found on the first real run.)
+    const ch = await this.conn.createChannel();
+    ch.on('error', () => undefined);
+    await ch.close();
   }
 }
